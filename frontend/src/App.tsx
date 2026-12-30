@@ -1,15 +1,10 @@
 import { useState, type FocusEvent, type FormEvent } from 'react'
 
-// Tabler outline geometry for the book and arrow icons is
-// adapted from VSPH Leads (v3.41.1, MIT). See public/licenses/tabler-icons.txt.
-// Other simple line icons use the same 24-unit grid and currentColor.
+// Local line icons use the VSPH Leads 24-unit outline grid and currentColor.
 const icons = {
   mail: ['M3 7a2 2 0 0 1 2 -2h14a2 2 0 0 1 2 2v10a2 2 0 0 1 -2 2h-14a2 2 0 0 1 -2 -2z', 'M3 7l9 6l9 -6'],
   eye: ['M2 12s3.5 -7 10 -7s10 7 10 7s-3.5 7 -10 7s-10 -7 -10 -7z','M9 12a3 3 0 1 0 6 0a3 3 0 1 0 -6 0'],
   'eye-off': ['M3 3l18 18','M9.6 5.3a12 12 0 0 1 2.4 -.3c6.5 0 10 7 10 7a20 20 0 0 1 -4 4.7','M6.1 6.1c-2.7 2.3 -4.1 5.9 -4.1 5.9s3.5 7 10 7a11 11 0 0 0 4.2 -.8','M10 10a3 3 0 0 0 4 4'],
-  arrow: ['M5 12l14 0','M13 18l6 -6','M13 6l6 6'],
-  crm: ['M4 5h16v14H4z','M4 9h16','M8 5v4','M8 13h3','M14 13h2','M8 16h8'],
-  lms: ['M3 19a9 9 0 0 1 9 0a9 9 0 0 1 9 0','M3 6a9 9 0 0 1 9 0a9 9 0 0 1 9 0','M3 6l0 13','M12 6l0 13','M21 6l0 13'],
 } as const
 
 function Icon({ name, className }: { name: keyof typeof icons; className?: string }) {
@@ -21,13 +16,10 @@ function Icon({ name, className }: { name: keyof typeof icons; className?: strin
 function Intro() {
   return <aside className="portal-intro" aria-labelledby="intro-heading">
     <div className="intro-content">
-      <h1 id="intro-heading">Your VSPH<br />{' '}apps, <em>together.</em></h1>
-      <p className="intro-copy">Your CRM and LMS,<br />{' '}in one workspace.</p>
-      <div className="suite">
-        <ul aria-label="VSPH applications">
-          <li><Icon name="crm" /><span><strong>CRM</strong><small>Customer management</small></span></li>
-          <li><Icon name="lms" /><span><strong>LMS</strong><small>Learning management</small></span></li>
-        </ul>
+      <h1 id="intro-heading">Your work,<br />{' '}in one <em>place.</em></h1>
+      <p className="intro-copy">Sign in to access the VSPH apps assigned to your account.</p>
+      <div className="intro-artwork" aria-hidden="true">
+        <img src="/branding/portal-abstract.webp" alt="" width="800" height="380" decoding="async" />
       </div>
     </div>
   </aside>
@@ -40,7 +32,7 @@ function validationMessage(field: Field, input: HTMLInputElement): string | unde
   // Use native constraint validity only; never read the user's input text.
   if (input.validity.valid) return undefined
   if (input.validity.valueMissing) {
-    return field === 'email' ? 'Enter a fictional work email.' : 'Enter a fictional password.'
+    return field === 'email' ? 'Enter your email address.' : 'Enter your password.'
   }
   if (field === 'email' && input.validity.typeMismatch) return 'Use an email address like name@example.invalid.'
   return field === 'email' ? 'Check the email format.' : 'Check the password field.'
@@ -52,6 +44,7 @@ function FieldError({ field, message }: { field: Field; message?: string }) {
 
 function SignInForm() {
   const [showPassword, setShowPassword] = useState(false)
+  const [rememberMe, setRememberMe] = useState(false)
   const [submitted, setSubmitted] = useState(false)
   const [errors, setErrors] = useState<FieldErrors>({})
 
@@ -94,18 +87,19 @@ function SignInForm() {
     form.reset()
     setErrors({})
     setShowPassword(false)
+    // Remember me is a transient UI preference; no live session is created.
+    setRememberMe(false)
     setSubmitted(true)
   }
 
   return <div className="signin-content">
     <div className="signin-heading">
       <h2 id="signin-heading">Sign in to VSPH</h2>
-      <p id="preview-hint">Preview only. Use fictional credentials.</p>
     </div>
 
-    <form aria-labelledby="signin-heading" aria-describedby="preview-hint" noValidate onSubmit={onSubmit}>
+    <form aria-labelledby="signin-heading" noValidate onSubmit={onSubmit}>
       <div className="form-field" onBlur={event => onFieldBlur('email', event)}>
-        <label htmlFor="email">Work email</label>
+        <label htmlFor="email">Email</label>
         <div className="input-wrap">
           <input id="email" type="email" placeholder="name@example.invalid" autoComplete="off" required spellCheck={false} autoCapitalize="none" autoCorrect="off"
             aria-invalid={Boolean(errors.email)} aria-describedby={errors.email ? 'email-error' : undefined}
@@ -128,9 +122,14 @@ function SignInForm() {
         <FieldError field="password" message={errors.password} />
       </div>
 
-      <button className="primary-action" type="submit"><span>Try sign-in</span><Icon name="arrow" /></button>
+      <label className="remember-option" htmlFor="remember">
+        <input id="remember" type="checkbox" checked={rememberMe} onChange={event => setRememberMe(event.currentTarget.checked)} />
+        <span>Remember me</span>
+      </label>
 
-      {submitted && <p className="form-status" role="status">Sign-in isn’t available in this preview. Nothing was sent.</p>}
+      <button className="primary-action" type="submit">Sign in</button>
+
+      {submitted && <p className="form-status" role="status">Sign-in isn’t available yet. Nothing was sent or saved.</p>}
     </form>
 
     <div className="access-help"><span>Need access?</span> Contact your organization’s administrator.</div>
@@ -144,16 +143,14 @@ export default function App() {
       <header className="panel-header">
         <div className="brand">
           <img src="/branding/vsph-logo.svg" alt="VSPH" width="124" height="48" />
-          <span className="brand-divider" aria-hidden="true" />
-          <span className="brand-caption">App Portal</span>
         </div>
-        <span className="preview-label">UI preview</span>
       </header>
 
       <SignInForm />
 
       <footer className="panel-footer">
-        <span>© VSPH Global</span>
+        <span>Copyright © 2027 VSPH Global, all rights reserved.</span>
+        <div className="footer-policies"><span>Terms of Use</span><span>Privacy Policy</span></div>
       </footer>
     </section>
   </main>

@@ -82,11 +82,25 @@ def main():
             assert page.title() == "Sign in | VSPH App Portal"
             assert page.get_by_role("img", name="VSPH").evaluate("(image) => image.naturalWidth > 0")
             assert page.locator("link[rel=icon]").get_attribute("href") == "/branding/vsph-mark.svg"
-            assert page.get_by_text("Preview only. Use fictional credentials.").is_visible()
+            page.wait_for_function("document.querySelector('.intro-artwork img')?.complete && document.querySelector('.intro-artwork img')?.naturalWidth > 0")
+            assert page.locator(".intro-artwork img").get_attribute("alt") == ""
+            assert page.locator(".intro-artwork img").get_attribute("src").startswith("/branding/")
+            assert not page.get_by_text("Preview only. Use fictional credentials.").count()
+            assert not page.get_by_text("UI preview", exact=True).count()
+            assert not page.get_by_text("App Portal", exact=True).count()
+            intro_text = page.locator("aside").inner_text()
+            assert "assigned to your account" in intro_text
+            assert "CRM" not in intro_text and "LMS" not in intro_text
+            assert page.get_by_role("heading", name="Sign in to VSPH").evaluate("el=>getComputedStyle(el).color") == "rgb(0, 0, 0)"
+            assert page.get_by_text("Copyright © 2027 VSPH Global, all rights reserved.", exact=True).is_visible()
+            assert page.get_by_text("Terms of Use", exact=True).is_visible()
+            assert page.get_by_text("Privacy Policy", exact=True).is_visible()
+            assert not page.locator("footer a").count()
+            assert not page.locator(".primary-action svg").count()
             assert page.locator("aside").bounding_box()["x"] < page.locator(".signin-panel").bounding_box()["x"]
             assert page.evaluate("document.documentElement.scrollWidth<=window.innerWidth")
-            assert page.get_by_role("button", name="Try sign-in", exact=True).is_visible()
-            contrast = page.get_by_label("Work email").evaluate("""input => {
+            assert page.get_by_role("button", name="Sign in", exact=True).is_visible()
+            contrast = page.get_by_label("Email").evaluate("""input => {
               const canvas=document.createElement('canvas');
               canvas.width=canvas.height=1;
               const ctx=canvas.getContext('2d');
@@ -99,8 +113,8 @@ def main():
             assert contrast >= 3, contrast
             page.keyboard.press("Tab")
             assert page.evaluate("document.activeElement.id==='email'")
-            assert page.get_by_label("Work email").evaluate("input => getComputedStyle(input).outlineStyle !== 'none'")
-            page.get_by_label("Work email").fill("motion-check@example.invalid")
+            assert page.get_by_label("Email").evaluate("input => getComputedStyle(input).outlineStyle !== 'none'")
+            page.get_by_label("Email").fill("motion-check@example.invalid")
             shape_supported = page.evaluate("CSS.supports('corner-shape: squircle') && CSS.supports('border-radius: calc(1px * 1.840896415)')")
             radius_factor = 1.840896415 if shape_supported else 1
             for selector, baseline in ((".signin-panel", 28), ("#email", 10), (".primary-action", 10), (".password-toggle", 8)):
@@ -111,7 +125,7 @@ def main():
             page.locator(".signin-panel").hover(position={"x": 10, "y": 100})
             assert page.locator(".signin-panel").evaluate("el => getComputedStyle(el).transform") == "none"
             if page.evaluate("matchMedia('(hover: hover) and (pointer: fine)').matches"):
-                page.get_by_role("button", name="Try sign-in").hover()
+                page.get_by_role("button", name="Sign in").hover()
                 page.wait_for_timeout(350)
                 assert page.locator(".primary-action").evaluate("el => Math.abs(new DOMMatrix(getComputedStyle(el).transform).a - 1.01) < .005")
                 page.mouse.down()
@@ -119,7 +133,7 @@ def main():
                 assert page.locator(".primary-action").evaluate("el => Math.abs(new DOMMatrix(getComputedStyle(el).transform).a - .99) < .005")
                 page.mouse.move(1, 1)
                 page.mouse.up()
-                page.get_by_role("button", name="Try sign-in").hover()
+                page.get_by_role("button", name="Sign in").hover()
                 page.emulate_media(reduced_motion="reduce")
                 page.wait_for_function("getComputedStyle(document.querySelector('.primary-action')).transform === 'none'")
                 assert page.locator(".primary-action").evaluate("el => getComputedStyle(el).transitionDuration") == "0s"
@@ -146,7 +160,23 @@ def main():
 
             # Validation is quiet until focus leaves the field; the message
             # is associated, remains while invalid, and clears only when valid.
-            email = page.get_by_label("Work email")
+            remember = page.get_by_role("checkbox", name="Remember me")
+            assert not remember.is_checked()
+            assert remember.get_attribute("name") is None
+            remember.check()
+            assert remember.is_checked()
+            assert page.evaluate("localStorage.length===0 && sessionStorage.length===0")
+            remember.uncheck()
+            remember.focus()
+            page.keyboard.press("Space")
+            assert remember.is_checked()
+            page.keyboard.press("Space")
+            assert not remember.is_checked()
+            remember.check()
+            page.reload(wait_until="networkidle")
+            assert not remember.is_checked()  # no persistence across reload
+            assert min(page.locator(".remember-option").bounding_box()["height"], page.locator(".remember-option").bounding_box()["width"]) >= 44
+            email = page.get_by_label("Email")
             password = page.get_by_label("Password", exact=True)
             assert email.get_attribute("name") is None
             assert password.get_attribute("name") is None
@@ -171,14 +201,14 @@ def main():
             # and never simulates a server request or authentication result.
             page.reload(wait_until="networkidle")
             before_submit = len(document_requests)
-            page.get_by_role("button", name="Try sign-in", exact=True).click()
+            page.get_by_role("button", name="Sign in", exact=True).click()
             assert email.evaluate("input=>input.validity.valueMissing")
             assert page.evaluate("document.activeElement.id==='email'")
             assert page.locator("#email-error").is_visible()
             assert page.locator("#password-error").is_visible()
             assert not page.get_by_role("status").count()
             email.fill("invalid-email")
-            page.get_by_role("button", name="Try sign-in", exact=True).click()
+            page.get_by_role("button", name="Sign in", exact=True).click()
             assert email.evaluate("input=>input.validity.typeMismatch")
             assert page.locator("#email-error").is_visible()
             assert not page.get_by_role("status").count()
@@ -197,8 +227,11 @@ def main():
             assert hide.get_attribute("aria-controls") == "password"
             page.keyboard.press("Space")
             assert password.get_attribute("type") == "password"
-            page.get_by_role("button", name="Try sign-in", exact=True).click()
+            remember.check()
+            page.get_by_role("button", name="Sign in", exact=True).click()
             assert page.get_by_role("status").is_visible()
+            assert page.get_by_role("status").inner_text() == "Sign-in isn’t available yet. Nothing was sent or saved."
+            assert not remember.is_checked()
             assert email.input_value() == ""
             assert password.input_value() == ""
             assert not page.locator(".field-error").count()
@@ -206,8 +239,10 @@ def main():
             email.fill("preview@example.invalid")
             assert not page.get_by_role("status").count()
             password.fill("another-fictional-value")
+            remember.check()
             password.press("Enter")
             assert page.get_by_role("status").is_visible()
+            assert not remember.is_checked()
             assert email.input_value() == "" and password.input_value() == ""
             page.keyboard.press("Tab")
             assert page.get_by_role("status").is_visible()
@@ -234,9 +269,10 @@ def main():
                 page.set_viewport_size({"width": width, "height": height})
                 page.get_by_role("heading", name="Sign in to VSPH").wait_for()
                 assert page.evaluate("document.documentElement.scrollWidth<=window.innerWidth"), width
-                assert page.get_by_role("button", name="Try sign-in", exact=True).is_visible(), width
+                assert page.get_by_role("button", name="Sign in", exact=True).is_visible(), width
                 for selector in ("#email", "#password"):
                     assert page.locator(selector).evaluate("el=>parseFloat(getComputedStyle(el).fontSize)>=16"), (width, selector)
+                assert page.locator(".remember-option").bounding_box()["height"] >= 44
                 toggle_box = page.locator(".password-toggle").bounding_box()
                 assert min(toggle_box["width"], toggle_box["height"]) >= 44, (width, toggle_box)
                 for selector in (".signin-panel", "#email", ".primary-action", ".password-toggle"):
@@ -251,7 +287,7 @@ def main():
             assert not external, external
             assert not writes, writes
             browser.close()
-        print("PASS: canonical /login, root/slash aliases, direct reload, unknown-route recovery; desktop, tablet and mobile layout; VSPH artwork/fav; local password reveal/aria-controls; inline validation and recovery; ≥16px inputs/44px eye target; truthful preview feedback; contrast/focus, static panel, corners/fallback, reduced motion; zero submissions/storage/cookies/remote requests.")
+        print("PASS: canonical /login, root/slash aliases, direct reload, unknown-route recovery; desktop, tablet and mobile layout; VSPH artwork/fav; local password reveal/aria-controls; inline validation and recovery; ≥16px inputs/44px eye target; ephemeral remember-me and truthful no-send feedback; contrast/focus, static panel, corners/fallback, reduced motion; zero submissions/storage/cookies/remote requests.")
     finally:
         server.terminate()
         server.wait(timeout=10)

@@ -18,11 +18,11 @@ npm run build
 npm run preview
 ```
 
-The styling uses the original brand tokens and local VSPH SVG wordmark and mark (favicon). No remote fonts or third-party scripts are used.
+The styling uses the original brand tokens and local VSPH SVG wordmark and mark (favicon). An original locally bundled transparent WebP illustration occupies the compact signed-out visual area without revealing app entitlements. No remote fonts or third-party scripts are used.
 
 ## Current boundary
 
-This branch is **a sign-in design preview, not an authentication implementation**. The email/password fields illustrate the interaction; the form never submits, reads or persists values, never creates a session, and clears both fields after local feedback. No Google OAuth, account registration, SSO or production app redirects are simulated. Do not enter real credentials. Actual identity and app access must be integrated separately and verified server-side before deployment.
+This branch is **a sign-in design preview, not an authentication implementation**. The email/password fields illustrate the interaction; the form never submits, reads or persists values, never creates a session, and clears both fields after local feedback. No Google OAuth, account registration, SSO or production app redirects are simulated. Do not enter real credentials. The Remember me control is local and ephemeral; it does not persist a session or credential. The eventual backend must implement an approved session-duration contract. Public sign-in intentionally does not reveal which apps an account could access. Terms and Privacy Policy are unlinked plain footer text until their approved destination pages exist. Actual identity and app access must be integrated separately and verified server-side before deployment.
 
 ## Browser acceptance
 

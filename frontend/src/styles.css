@@ -61,19 +61,22 @@ svg { width: 20px; height: 20px; flex: 0 0 auto; }
   font-size: clamp(1rem, 1.55vw, 1.38rem);
   line-height: 1.45;
   letter-spacing: -.018em;
-  margin: 23px 0 42px;
+  margin: 23px 0 28px;
+  max-width: 435px;
 }
-.suite {
-  max-width: 405px;
-  padding-top: 19px;
-  border-top: 1px solid color-mix(in srgb, var(--vsph-navy) 12%, transparent);
+.intro-artwork {
+  display: flex;
+  align-items: center;
+  height: clamp(112px, 15vh, 160px);
+  max-width: 340px;
 }
-.suite ul { display: grid; gap: 16px; list-style: none; padding: 0; margin: 0; }
-.suite li { display: flex; align-items: flex-start; gap: 12px; color: var(--vsph-navy); font-size: 14px; }
-.suite li > svg { margin-top: 2px; color: var(--vsph-core-blue); }
-.suite li strong, .suite li small { display: block; }
-.suite li strong { font-size: 14px; font-weight: 600; }
-.suite li small { color: var(--muted); font-size: 12px; margin-top: 4px; line-height: 1.4; }
+.intro-artwork img {
+  display: block;
+  width: 100%;
+  height: 100%;
+  object-fit: contain;
+  object-position: left center;
+}
 
 .signin-panel {
   display: grid;
@@ -90,9 +93,6 @@ svg { width: 20px; height: 20px; flex: 0 0 auto; }
 .panel-header { display: flex; align-items: center; justify-content: space-between; gap: 20px; }
 .brand { display: flex; align-items: center; gap: 13px; min-width: 0; }
 .brand img { display: block; width: 124px; height: auto; flex-shrink: 0; }
-.brand-divider { width: 1px; height: 21px; background: var(--line); }
-.brand-caption { font-size: 13px; font-weight: 600; color: var(--muted); white-space: nowrap; }
-.preview-label { align-self: flex-start; color: var(--muted); padding-top: 8px; font-size: 12px; font-weight: 600; white-space: nowrap; }
 
 .signin-content {
   align-self: center;
@@ -102,14 +102,13 @@ svg { width: 20px; height: 20px; flex: 0 0 auto; }
 }
 .signin-heading { text-align: center; margin: 0 0 34px; }
 .signin-heading h2 {
-  font-size: clamp(1.5rem, 2vw, 1.875rem);
+  font-size: clamp(1.5rem, 1.65vw, 1.625rem);
   line-height: 1.2;
   letter-spacing: -.035em;
   margin: 0;
   font-weight: 700;
-  color: var(--vsph-navy);
+  color: var(--vsph-black);
 }
-.signin-heading p { color: var(--muted); margin: 11px 0 0; font-size: 14px; line-height: 1.6; }
 form { display: grid; gap: 16px; }
 .form-field { display: grid; gap: 8px; }
 .form-field label { font-weight: 600; color: var(--ink); font-size: 13px; }
@@ -154,6 +153,25 @@ form { display: grid; gap: 16px; }
 }
 .password-toggle:hover { color: var(--vsph-navy); background: var(--surface); }
 .password-toggle svg, .input-wrap > svg { width: 19px; height: 19px; }
+.remember-option {
+  display: inline-flex;
+  align-items: center;
+  gap: 10px;
+  width: fit-content;
+  min-height: 44px;
+  font-size: 16px;
+  color: var(--vsph-black);
+  cursor: pointer;
+}
+.remember-option input {
+  appearance: auto;
+  flex: 0 0 auto;
+  width: 18px;
+  height: 18px;
+  margin: 0;
+  accent-color: var(--vsph-core-blue);
+  cursor: pointer;
+}
 .primary-action {
   position: relative;
   height: 56px;
@@ -166,11 +184,10 @@ form { display: grid; gap: 16px; }
   background: var(--vsph-navy);
   color: var(--vsph-white);
   font-weight: 600;
-  font-size: 15px;
+  font-size: 16px;
   transform-origin: center;
   transition: background .16s ease, transform 300ms cubic-bezier(0, 0, .5, 1);
 }
-.primary-action svg { position: absolute; right: 17px; width: 19px; height: 19px; }
 @media (hover: hover) and (pointer: fine) {
   .primary-action:not(:disabled):not([aria-disabled="true"]):hover {
     background: var(--vsph-core-blue);
@@ -192,14 +209,14 @@ form { display: grid; gap: 16px; }
 }
 .access-help { text-align: center; color: var(--muted); font-size: 13px; line-height: 1.5; margin-top: 24px; }
 .access-help span { font-weight: 600; color: var(--vsph-navy); }
-.panel-footer { display: flex; justify-content: space-between; flex-wrap: wrap; gap: 12px; padding-top: 14px; color: var(--muted); font-size: 12px; }
+.panel-footer { display: flex; justify-content: space-between; align-items: baseline; flex-wrap: wrap; gap: 12px 24px; padding-top: 14px; color: var(--ink); font-size: 14px; line-height: 1.45; }
+.footer-policies { display: flex; flex-wrap: wrap; gap: 12px 24px; color: var(--vsph-black); font-weight: 500; }
 
 
 @media (max-width: 900px) {
   .portal { grid-template-columns: minmax(0, 36fr) minmax(0, 64fr); }
   .portal-intro { padding: 35px 24px 50px; }
   .portal-intro h1 { font-size: clamp(2.2rem, 5vw, 3.1rem); }
-  .suite ul { gap: 12px; }
   .signin-panel { margin: 14px 14px 14px 0; padding: 24px; --round-radius: 24px; min-height: calc(100svh - 28px); }
   .panel-header { gap: 12px; }
   .brand img { width: 106px; }
@@ -209,19 +226,17 @@ form { display: grid; gap: 16px; }
   .portal { grid-template-columns: 1fr; grid-template-rows: auto 1fr; }
   .portal-intro { padding: 32px 24px 22px; align-items: flex-start; }
   .portal-intro h1 { font-size: clamp(2.1rem, 7.8vw, 3.1rem); line-height: 1.06; }
-  .portal-intro h1 br, .intro-copy br { display: none; }
+  .portal-intro h1 br { display: none; }
   .intro-copy { font-size: 15px; line-height: 1.5; margin: 12px 0 0; }
-  .suite { display: none; }
+  .intro-artwork { display: none; }
   .signin-panel { min-height: 0; margin: 0 12px 12px; padding: 19px 20px 20px; --round-radius: 23px; }
   .brand img { width: 99px; }
-  .brand-caption { font-size: 12px; }
-  .preview-label { font-size: 11px; padding-top: 8px; }
   .signin-content { padding: 43px 0 40px; }
   .signin-heading { margin-bottom: 28px; }
-  .panel-footer { font-size: 11px; }
+  .panel-footer { font-size: 12px; }
+  .footer-policies { gap: 12px 18px; }
 }
 @media (max-width: 365px) {
-  .brand-divider, .brand-caption { display: none; }
   .signin-panel { padding: 18px 16px; }
   .portal-intro { padding: 25px 20px 18px; }
 }
