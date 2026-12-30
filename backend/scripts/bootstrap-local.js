@@ -2,7 +2,7 @@ import "dotenv/config";
 import {connectDatabase} from "../src/db.js";
 import {databaseConfig,mode} from "../src/config.js";
 import {normalizeEmail,validEmail,hashPassword} from "../src/security.js";
-import {strongPassword,serializable} from "../src/management-policy.js";
+import {strongPassword,serializable,creationTimes} from "../src/management-policy.js";
 
 // Initial owner provisioning only for the explicitly local portal. Never log
 // input values, DB connection strings, password hashes or exception internals.
@@ -37,7 +37,7 @@ async function provision(db,{email,password}) {
         if(await tx.user.count()!==0)return false;
         await tx.user.create({data:{
           email,role:"superadmin",passwordHash:await hashPassword(password),
-          active:true,mustChangePassword:false
+          active:true,mustChangePassword:false,...creationTimes()
         }});
         return true;
       },serializable);

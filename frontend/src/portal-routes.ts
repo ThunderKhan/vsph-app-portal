@@ -4,9 +4,11 @@ export const PASSWORD_CHANGE_PATH = '/change-password'
 export const ADMIN_ROUTES = ['/admin', '/admin/applications', '/admin/users'] as const
 export type AdminSectionRoute = typeof ADMIN_ROUTES[number]
 export type AdminUserRoute = `/admin/users/${number}`
-export type AdminRoute = AdminSectionRoute | AdminUserRoute
+export type AdminOrganizationRoute = `/admin/organizations/${number}`
+export type AdminAppRoute = `/admin/applications/${string}`
+export type AdminRoute = AdminSectionRoute | AdminUserRoute | AdminOrganizationRoute | AdminAppRoute
 export const DASHBOARD_ROUTES = ['/dashboard', '/apps', '/recent', '/profile', '/settings', ...ADMIN_ROUTES] as const
-export type DashboardRoute = typeof DASHBOARD_ROUTES[number] | AdminUserRoute
+export type DashboardRoute = typeof DASHBOARD_ROUTES[number] | AdminRoute
 export type PortalRoute = typeof LOGIN_PATH | typeof PASSWORD_CHANGE_PATH | DashboardRoute
 
 export function adminUserId(path: string): number | null {
@@ -16,27 +18,49 @@ export function adminUserId(path: string): number | null {
   return Number.isSafeInteger(id) && id > 0 ? id : null
 }
 export function isAdminUserRoute(path: string): path is AdminUserRoute { return adminUserId(path) !== null }
+export function adminOrganizationId(path: string): number | null {
+  const match = /^\/admin\/organizations\/([1-9]\d*)$/.exec(path)
+  if (!match) return null
+  const id = Number(match[1])
+  return Number.isSafeInteger(id) && id > 0 ? id : null
+}
+export function isAdminOrganizationRoute(path:string): path is AdminOrganizationRoute {return adminOrganizationId(path)!==null}
+export function adminAppKey(path:string): string|null {
+  return /^\/admin\/applications\/([a-z][a-z0-9-]{1,63})$/.exec(path)?.[1]??null
+}
+export function isAdminAppRoute(path:string): path is AdminAppRoute {return adminAppKey(path)!==null}
+
 export function isAdminRoute(path: string): path is AdminRoute {
-  return ADMIN_ROUTES.includes(path as AdminSectionRoute) || isAdminUserRoute(path)
+  return ADMIN_ROUTES.includes(path as AdminSectionRoute) || isAdminUserRoute(path) || isAdminOrganizationRoute(path) || isAdminAppRoute(path)
 }
 export function adminUserRoute(id: number): AdminUserRoute {
   if (!Number.isSafeInteger(id) || id < 1) throw new Error('Invalid portal user identifier')
   return `/admin/users/${id}`
 }
+export function adminOrganizationRoute(id:number): AdminOrganizationRoute {
+  if(!Number.isSafeInteger(id)||id<1)throw new Error('Invalid portal organization identifier')
+  return `/admin/organizations/${id}`
+}
+export function adminApplicationRoute(key:string): AdminAppRoute {
+  if(!/^[a-z][a-z0-9-]{1,63}$/.test(key))throw new Error('Invalid portal app key')
+  return `/admin/applications/${key}`
+}
 export function adminSectionRoute(path: AdminRoute): AdminSectionRoute {
-  return isAdminUserRoute(path) ? '/admin/users' : path
+  return isAdminUserRoute(path)?'/admin/users':isAdminOrganizationRoute(path)?'/admin':isAdminAppRoute(path)?'/admin/applications':path
 }
 
 export function portalRoute(path: string): PortalRoute | null {
   const canonical = path === '/' ? LOGIN_PATH : path.replace(/\/$/, '')
   // Old bookmarked access page is replaced by user-specific access details.
   if (canonical === '/admin/access') return '/admin/users'
-  if (isAdminUserRoute(canonical)) return canonical
+  if (isAdminUserRoute(canonical)||isAdminOrganizationRoute(canonical)||isAdminAppRoute(canonical)) return canonical
   return canonical === LOGIN_PATH || canonical === PASSWORD_CHANGE_PATH || DASHBOARD_ROUTES.includes(canonical as typeof DASHBOARD_ROUTES[number]) ? canonical as PortalRoute : null
 }
 
 export function routeTitle(path: PortalRoute) {
-  if (isAdminUserRoute(path)) return 'User access'
+  if (isAdminUserRoute(path)) return 'Edit user'
+  if (isAdminOrganizationRoute(path)) return 'Edit organization'
+  if (isAdminAppRoute(path)) return 'Edit app'
   return ({ '/login': 'Sign in', '/dashboard': 'For you', '/apps': 'All apps', '/recent': 'Recent', '/profile': 'Profile', '/settings': 'Settings', '/change-password': 'Change password', '/admin': 'Organizations', '/admin/applications': 'Applications', '/admin/users': 'Users' } as const)[path]
 }
 

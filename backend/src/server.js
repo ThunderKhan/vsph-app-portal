@@ -147,7 +147,7 @@ export function createApp(db, config = serverConfig()) {
         const current=await principal(req,res,tx);
         if(!current||current.id!==user.id||current.sessionVersion!==user.sessionVersion||
             current.passwordHash!==user.passwordHash)return false;
-        await tx.user.update({where:{id:current.id},data:{passwordHash,mustChangePassword:false,sessionVersion:{increment:1}}});
+        await tx.user.update({where:{id:current.id},data:{passwordHash,mustChangePassword:false,sessionVersion:{increment:1},updatedAt:new Date()}});
         await tx.session.deleteMany({where:{userId:current.id}});
         return true;
       },serializable);
@@ -211,14 +211,14 @@ async function start() {
   const db=connectDatabase();
   try {
     // Verify expected migrated tables rather than auto-migrate on boot.
-    await db.user.findFirst({select:{displayName:true,mustChangePassword:true}});
+    await db.user.findFirst({select:{displayName:true,mustChangePassword:true,createdAt:true,updatedAt:true}});
     const known=await db.application.findMany({where:{key:{in:["crm","lms"]}}});
     if(known.length!==2||!known.every(launchPathFor))throw new Error("Incomplete registry");
     await db.session.count();
     await db.loginWindow.count();
     await db.grant.count();
     await db.appVisit.count();
-    await db.organization.count();
+    await db.organization.findFirst({select:{createdAt:true,updatedAt:true}});
     await db.organizationMembership.count();
     await db.organizationApplication.count();
     await db.organizationGrant.count();

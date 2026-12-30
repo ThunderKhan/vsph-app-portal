@@ -2,7 +2,7 @@ import express from "express";
 import {randomBytes} from "node:crypto";
 import {normalizeEmail,validEmail,hashPassword} from "./security.js";
 import {isBuiltin,validKey,validNewAppKey,validCustomLaunchPath,launchPathFor} from "./registry.js";
-import {roles,plainText,strongPassword,serializable,wouldLockout,managementUser} from "./management-policy.js";
+import {roles,plainText,strongPassword,serializable,wouldLockout,managementUser,managementDates,creationTimes,hasChanges} from "./management-policy.js";
 
 class RequestError extends Error {
   constructor(status,code){super(code);this.status=status;this.code=code;}
@@ -13,11 +13,13 @@ const missing=()=>fail(404,"not_found");
 const conflict=()=>fail(409,"conflict");
 const done=(body,status=200)=>({status,body});
 const empty=()=>done(null,204);
-const userSelect={id:true,email:true,displayName:true,role:true,active:true,mustChangePassword:true};
-const appSelect={key:true,name:true,description:true,launchPath:true,enabled:true};
-const orgSelect={id:true,key:true,name:true,enabled:true};
+const timestamps={createdAt:true,updatedAt:true};
+const userSelect={id:true,email:true,displayName:true,role:true,active:true,mustChangePassword:true,...timestamps};
+const appSelect={key:true,name:true,description:true,launchPath:true,enabled:true,...timestamps};
+const orgSelect={id:true,key:true,name:true,enabled:true,...timestamps};
 const managementApp=app=>({key:app.key,name:app.name,description:app.description,
-  launch_path:launchPathFor(app),enabled:app.enabled,builtin:isBuiltin(app.key)});
+  launch_path:launchPathFor(app),enabled:app.enabled,builtin:isBuiltin(app.key),...managementDates(app)});
+const managementOrg=org=>({id:org.id,key:org.key,name:org.name,enabled:org.enabled,...managementDates(org)});
 const membershipDto=({organizationId,userId})=>({organization_id:organizationId,user_id:userId});
 const orgAppDto=({organizationId,appKey})=>({organization_id:organizationId,app_key:appKey});
 const grantDto=({organizationId,userId,appKey})=>({organization_id:organizationId??null,user_id:userId,app_key:appKey});
@@ -89,7 +91,7 @@ async function registry(tx,actor){
     orderBy:[{userId:"asc"},{appKey:"asc"}]});
   const scoped=await tx.organizationGrant.findMany({select:{organizationId:true,userId:true,appKey:true},
     orderBy:[{organizationId:"asc"},{userId:"asc"},{appKey:"asc"}]});
-  return done({user_id:actor.id,users:users.map(managementUser),organizations,apps:apps.map(managementApp),
+  return done({user_id:actor.id,users:users.map(managementUser),organizations:organizations.map(managementOrg),apps:apps.map(managementApp),
     memberships:memberships.map(membershipDto),organization_apps:organizationApps.map(orgAppDto),
     grants:[...direct,...scoped].map(grantDto)});
 }
@@ -99,7 +101,7 @@ async function createUser(tx,actor,req){
   if(await tx.user.findUnique({where:{email:address},select:{id:true}}))conflict();
   const temporary_password=temporaryPassword(address);
   const u=await tx.user.create({data:{email:address,displayName,role:newRole,
-    passwordHash:await hashPassword(temporary_password),mustChangePassword:true},select:userSelect});
+    passwordHash:await hashPassword(temporary_password),mustChangePassword:true,...creationTimes()},select:userSelect});
   return done({user:managementUser(u),temporary_password},201);
 }
 async function updateUser(tx,actor,req){
@@ -109,6 +111,7 @@ async function updateUser(tx,actor,req){
   if(Object.hasOwn(b,"display_name"))patch.displayName=b.display_name===null?null:text(b.display_name,100);
   if(Object.hasOwn(b,"role"))patch.role=role(b.role);
   if(Object.hasOwn(b,"active"))patch.active=bool(b.active);
+  if(!hasChanges(u,patch))return done({user:managementUser(u)});
   if(await wouldLockout(tx,u,patch))fail(409,"last_superadmin");
   const authChanged=(Object.hasOwn(patch,"role")&&patch.role!==u.role)||
     (Object.hasOwn(patch,"active")&&patch.active!==u.active);
@@ -116,13 +119,13 @@ async function updateUser(tx,actor,req){
     patch.sessionVersion={increment:1};
     await tx.session.deleteMany({where:{userId:u.id}});
   }
-  return done({user:managementUser(await tx.user.update({where:{id:u.id},data:patch,select:userSelect}))});
+  return done({user:managementUser(await tx.user.update({where:{id:u.id},data:{...patch,updatedAt:new Date()},select:userSelect}))});
 }
 async function createOrg(tx,actor,req){
   const b=fields(req.body,["key","name"]);
   const orgKey=key(b.key);
   if(await tx.organization.findUnique({where:{key:orgKey},select:{id:true}}))conflict();
-  return done({organization:await tx.organization.create({data:{key:orgKey,name:text(b.name,80)},select:orgSelect})},201);
+  return done({organization:managementOrg(await tx.organization.create({data:{key:orgKey,name:text(b.name,80),...creationTimes()},select:orgSelect}))},201);
 }
 async function updateOrg(tx,actor,req){
   const b=fields(req.body,[],["name","enabled"]);
@@ -130,20 +133,22 @@ async function updateOrg(tx,actor,req){
   const patch={};
   if(Object.hasOwn(b,"name"))patch.name=text(b.name,80);
   if(Object.hasOwn(b,"enabled"))patch.enabled=bool(b.enabled);
-  return done({organization:await tx.organization.update({where:{id:o.id},data:patch,select:orgSelect})});
+  if(!hasChanges(o,patch))return done({organization:managementOrg(o)});
+  return done({organization:managementOrg(await tx.organization.update({where:{id:o.id},data:{...patch,updatedAt:new Date()},select:orgSelect}))});
 }
 async function createApp(tx,actor,req){
   const b=fields(req.body,["key","name","description","launch_path"]);
   if(!validNewAppKey(b.key)||!validCustomLaunchPath(b.key,b.launch_path))invalid();
   if(await tx.application.findUnique({where:{key:b.key},select:{key:true}}))conflict();
   return done({app:managementApp(await tx.application.create({data:{key:b.key,name:text(b.name,80),
-    description:text(b.description,240,false),launchPath:b.launch_path,enabled:false},select:appSelect}))},201);
+    description:text(b.description,240,false),launchPath:b.launch_path,enabled:false,...creationTimes()},select:appSelect}))},201);
 }
 async function updateApp(tx,actor,req){
   const b=fields(req.body,[],["name","description","launch_path","enabled"]);
   const a=await getApp(tx,key(req.params.appKey));
   const patch={};
-  if(isBuiltin(a.key)&&Object.keys(b).some(k=>k!=="enabled"))invalid();
+  // Built-in portal labels are editable; their code-owned product paths are not.
+  if(isBuiltin(a.key)&&Object.hasOwn(b,"launch_path"))invalid();
   if(Object.hasOwn(b,"name"))patch.name=text(b.name,80);
   if(Object.hasOwn(b,"description"))patch.description=text(b.description,240,false);
   if(Object.hasOwn(b,"launch_path")){
@@ -153,7 +158,8 @@ async function updateApp(tx,actor,req){
   if(Object.hasOwn(b,"enabled"))patch.enabled=bool(b.enabled);
   const combined={...a,...patch};
   if(combined.enabled&&!launchPathFor(combined))invalid();
-  return done({app:managementApp(await tx.application.update({where:{key:a.key},data:patch,select:appSelect}))});
+  if(!hasChanges(a,patch))return done({app:managementApp(a)});
+  return done({app:managementApp(await tx.application.update({where:{key:a.key},data:{...patch,updatedAt:new Date()},select:appSelect}))});
 }
 async function membership(tx,actor,req,add){
   const organizationId=id(req.params.orgId),userId=id(req.params.userId);

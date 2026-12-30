@@ -21,6 +21,17 @@ export async function wouldLockout(tx,user,patch) {
 export function sessionUser(user) {
   return {id:user.id,email:user.email,role:user.role,display_name:user.displayName,must_change_password:user.mustChangePassword};
 }
+// Entity timestamps are recorded at real portal writes. Older records are
+// deliberately nullable: insertion/previous update times were never recorded.
+export function creationTimes() {
+  const now=new Date();
+  return {createdAt:now,updatedAt:now};
+}
+export const managementDates=row=>({
+  created_at:row.createdAt?.toISOString()??null,
+  updated_at:row.updatedAt?.toISOString()??null,
+});
+export const hasChanges=(current,patch)=>Object.entries(patch).some(([field,value])=>current[field]!==value);
 export function managementUser(user) {
-  return {...sessionUser(user),active:user.active};
+  return {...sessionUser(user),active:user.active,...managementDates(user)};
 }

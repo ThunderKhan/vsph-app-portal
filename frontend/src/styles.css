@@ -247,6 +247,8 @@ form { display: grid; gap: 16px; }
 .remember-option input:checked + .bounce-checkbox__frame .bounce-checkbox__fill { transform: scale(1); }
 .remember-option input:checked + .bounce-checkbox__frame .bounce-checkbox__tick path { stroke-dashoffset: 0; }
 .remember-option input:checked + .bounce-checkbox__frame .bounce-checkbox__box { animation: checkbox-swell 200ms var(--checkbox-spring); }
+.remember-option input:indeterminate + .bounce-checkbox__frame .bounce-checkbox__fill { transform: scale(1); }
+.remember-option input:indeterminate + .bounce-checkbox__frame .bounce-checkbox__tick path { stroke-dashoffset: 0; }
 @keyframes checkbox-swell {
   0%, 100% { transform: scale(1); }
   65% { transform: scale(1.07); }

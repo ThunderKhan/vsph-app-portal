@@ -87,7 +87,11 @@ before(async()=>{
 beforeEach(async()=>{
   await db.$transaction([db.session.deleteMany(),db.organization.deleteMany(),db.grant.deleteMany(),db.user.deleteMany(),db.loginWindow.deleteMany()]);
   await db.application.deleteMany({where:{key:{notIn:["crm","lms"]}}});
-  await db.application.updateMany({data:{enabled:true}});
+  // Reset only synthetic test fixtures, including newly editable built-in labels.
+  await db.application.update({where:{key:"crm"},data:{name:"VSPH CRM",description:"Customer management",
+    launchPath:"/crm/v2/login",enabled:true,createdAt:null,updatedAt:null}});
+  await db.application.update({where:{key:"lms"},data:{name:"VSPH LMS",description:"Learning management",
+    launchPath:"/lms/login",enabled:true,createdAt:null,updatedAt:null}});
   const hash=await hashPassword(password);
   users={};
   for(const role of ["user","admin","superadmin","zero","inactive"]){
@@ -261,15 +265,22 @@ test("operator commands grant, revoke and deactivate accounts without public pri
   assert.deepEqual(await b.list(),["lms"]);
   await cmd("revoke",users.user.email,"lms");
   assert.deepEqual(await b.list(),[]);
+  const afterGrant=await db.user.findUniqueOrThrow({where:{id:users.user.id}});
+  assert.equal(afterGrant.createdAt,null);assert.equal(afterGrant.updatedAt,null);
   await cmd("disable",users.user.email);
+  const disabled=await db.user.findUniqueOrThrow({where:{id:users.user.id}});
+  assert.equal(disabled.createdAt,null);assert.ok(disabled.updatedAt instanceof Date);
   assert.equal((await b.request(apps)).status,401);
   await cmd("enable",users.user.email);
+  const enabled=await db.user.findUniqueOrThrow({where:{id:users.user.id}});
+  assert.equal(enabled.createdAt,null);assert.ok(enabled.updatedAt>disabled.updatedAt);
   assert.equal((await b.request(apps)).status,401);
   // Revocation cleared the cookie; a stale session-bound CSRF must also fail.
   assert.equal((await b.signIn()).status,403);
   assert.equal((await b.request(state)).data.authenticated,false);
   assert.equal((await b.signIn()).status,200);
   await cmd("revoke-sessions",users.user.email);
+  assert.equal((await db.user.findUniqueOrThrow({where:{id:users.user.id}})).updatedAt.toISOString(),enabled.updatedAt.toISOString());
   assert.equal((await b.request(apps)).status,401);
   await assert.rejects(()=>cmd("create","new@example.invalid","superadmin"),err=>
     err.stderr.includes("private interactive terminal") && !err.stderr.includes(password)); // no default account
@@ -487,6 +498,10 @@ test("optional operator-managed display name updates only the target account and
   assert.ok(!result.stdout.includes("Test-O’Neil")&&!result.stderr.includes(password));
   const current=await db.user.findUniqueOrThrow({where:{id:users.user.id}});
   assert.equal(current.displayName,"José Test-O’Neil");
+  assert.equal(current.createdAt,null);
+  assert.ok(current.updatedAt instanceof Date);
+  await cmd("set-name",users.user.email,"  José  Test-O’Neil  ");
+  assert.equal((await db.user.findUniqueOrThrow({where:{id:users.user.id}})).updatedAt.toISOString(),current.updatedAt.toISOString());
   assert.equal(current.email,before.email);
   assert.equal(current.role,before.role);
   assert.equal(current.active,before.active);
@@ -638,7 +653,7 @@ test("dynamic application registry rejects unsafe and duplicate routes and prote
   assert.equal((await mutate(owner,"/apps","POST",base)).status,201);
   assert.equal((await mutate(owner,"/apps","POST",base)).status,409);
   assert.equal((await mutate(owner,"/apps/crm","PATCH",{launch_path:"/crm/changed/login"})).status,400);
-  assert.equal((await mutate(owner,"/apps/lms","PATCH",{name:"Fake LMS"})).status,400);
+  assert.equal((await mutate(owner,"/apps/lms","PATCH",{key:"fake-lms"})).status,400);
   assert.deepEqual((await owner.request(launch("crm"))).data,{url:"/crm/v2/login"});
   assert.deepEqual((await owner.request(launch("lms"))).data,{url:"/lms/login"});
   // Even a deliberately corrupt fixture route stored by privileged SQL may not be launched.
@@ -651,6 +666,167 @@ test("dynamic application registry rejects unsafe and duplicate routes and prote
   assert.equal((await mutate(owner,`/apps/${base.key}`,"PATCH",{enabled:false})).status,200);
   assert.equal((await opened(owner,base.key)).status,404);
   assert.ok(!(await visits(owner)).some(([k])=>k===base.key));
+});
+
+test("built-in display metadata is editable only by a fully authorized superadmin, never paths, keys, or access",async()=>{
+  const owner=await ownerBrowser(),member=new Browser(),admin=new Browser(),anon=new Browser();
+  assert.equal((await member.signIn()).status,200);
+  assert.equal((await admin.signIn("admin")).status,200);
+  await anon.request(state);
+  const org=await addOrganization(owner);
+  assert.equal((await mutate(owner,`/organizations/${org.id}/members/${users.user.id}`,"PUT")).status,204);
+  assert.equal((await mutate(owner,`/organizations/${org.id}/apps/lms`,"PUT")).status,204);
+  assert.equal((await mutate(owner,`/organizations/${org.id}/members/${users.user.id}/apps/lms`,"PUT")).status,204);
+  assert.equal((await mutate(owner,`/users/${users.admin.id}/grants/crm`,"PUT")).status,204);
+  assert.deepEqual((await opened(member,"lms")).data,{url:"/lms/login"});
+  assert.deepEqual((await opened(admin,"crm")).data,{url:"/crm/v2/login"});
+  const before=await owner.request(manage);
+  assert.equal(before.status,200);
+  const targets=[
+    {key:"crm",name:"Client Workspace",description:"Customer relationships",path:"/crm/v2/login",browser:admin},
+    {key:"lms",name:"Learning Centre",description:"Training and learning",path:"/lms/login",browser:member},
+  ];
+  for(const a of targets){
+    const route=`/apps/${a.key}`,body={name:a.name,description:a.description};
+    const original=before.data.apps.find(app=>app.key===a.key);
+    for(const [b,status] of [[anon,401],[member,403],[admin,403]])
+      assert.equal((await mutate(b,route,"PATCH",body)).status,status);
+    for(const opts of [{csrf:null},{sourceOrigin:"https://sibling.example.invalid"}])
+      assert.equal((await owner.request(manage+route,{method:"PATCH",body,...opts})).status,403);
+    for(const invalid of [
+      {...body,key:"changed"},
+      {...body,launch_path:a.path}, // even submitting the current path is not a metadata edit.
+      {...body,launch_path:"/changed/login"},
+      {...body,launch_path:"https://evil.invalid/login"},
+      {...body,name:" "},{...body,name:"x".repeat(81)},{...body,name:"<b>Fake</b>"},
+      {...body,description:"x".repeat(241)},{...body,description:"Hidden\u202emetadata"},
+      {...body,enabled:"false"}
+    ])assert.equal((await mutate(owner,route,"PATCH",invalid)).status,400);
+    assert.deepEqual((await owner.request(manage)).data.apps.find(app=>app.key===a.key),original);
+    const changed=await mutate(owner,route,"PATCH",{name:"  "+a.name+"  ",description:"  "+a.description+"  "});
+    assert.equal(changed.status,200);
+    assert.equal(changed.data.app.created_at,null);
+    assert.ok(new Date(changed.data.app.updated_at).toISOString()===changed.data.app.updated_at);
+    const {created_at,updated_at,...changedLabel}=changed.data.app;
+    assert.deepEqual(changedLabel,{key:a.key,name:a.name,description:a.description,launch_path:a.path,
+      enabled:true,builtin:true});
+    // A label edit changes presentation but not who can launch or where they go.
+    assert.deepEqual((await a.browser.request(apps)).data.apps,[{key:a.key,...body}]);
+    const history=(await a.browser.request(frequent)).data.apps;
+    assert.equal(history.length,1);
+    assert.equal(history[0].name,a.name);assert.equal(history[0].description,a.description);
+    assert.equal(history[0].visit_count,1);
+    assert.deepEqual((await a.browser.request(launch(a.key))).data,{url:a.path});
+    assert.equal((await (a.key==="crm"?member:admin).request(launch(a.key))).status,404);
+    // Empty descriptions remain valid; explicit enabled changes still retain grants.
+    assert.equal((await mutate(owner,route,"PATCH",{description:"",enabled:false})).status,200);
+    assert.deepEqual(await a.browser.list(),[]);
+    assert.equal((await opened(a.browser,a.key)).status,404);
+    assert.equal((await mutate(owner,route,"PATCH",{description:a.description,enabled:true})).status,200);
+    assert.deepEqual((await a.browser.request(apps)).data.apps,[{key:a.key,...body}]);
+    assert.deepEqual(await visits(a.browser),[[a.key,1]]);
+    const persisted=await db.application.findUniqueOrThrow({where:{key:a.key}});
+    assert.equal(persisted.launchPath,a.path);assert.equal(persisted.name,a.name);
+    assert.equal(persisted.description,a.description);assert.equal(persisted.enabled,true);
+  }
+  const after=await owner.request(manage);
+  for(const key of ["users","organizations","memberships","organization_apps","grants"])assert.deepEqual(after.data[key],before.data[key]);
+  assert.deepEqual(await db.application.findMany({select:{key:true},orderBy:{key:"asc"}}),[{key:"crm"},{key:"lms"}]);
+});
+
+test("management record timestamps retain unknown legacy dates and record only actual new entities and edits",async()=>{
+  const owner=await ownerBrowser(),member=new Browser();
+  assert.equal((await member.signIn()).status,200);
+  const legacyOrg=await db.organization.create({data:{key:"legacy-org",name:"Legacy Organization"}});
+  const old=(await owner.request(manage)).data;
+  const oldUser=old.users.find(u=>u.id===users.user.id),oldApp=old.apps.find(a=>a.key==="crm"),
+    oldOrg=old.organizations.find(o=>o.id===legacyOrg.id);
+  for(const row of [oldUser,oldApp,oldOrg]){
+    assert.equal(row.created_at,null);assert.equal(row.updated_at,null);
+  }
+  assert.equal((await member.request(manage)).status,403);
+  assert.ok(!Object.hasOwn((await member.request(state)).data.user,"created_at"));
+  const legacyMutations=[
+    [`/users/${oldUser.id}`,{display_name:"  Legacy Member  "},"user",oldUser],
+    [`/apps/${oldApp.key}`,{name:"  Legacy CRM  "},"app",oldApp],
+    [`/organizations/${oldOrg.id}`,{name:"  Legacy Team  "},"organization",oldOrg],
+  ];
+  function verifyIso(value,min,max){
+    assert.equal(typeof value,"string");
+    const ms=Date.parse(value);
+    assert.ok(Number.isFinite(ms)&&new Date(ms).toISOString()===value);
+    assert.ok(ms>=min&&ms<=max,"Timestamp reflects actual operation time");
+  }
+  for(const [path,body,kind] of legacyMutations){
+    const start=Date.now();
+    const result=await mutate(owner,path,"PATCH",body);
+    assert.equal(result.status,200);
+    const row=result.data[kind];
+    assert.equal(row.created_at,null);verifyIso(row.updated_at,start,Date.now());
+    assert.deepEqual((await mutate(owner,path,"PATCH",body)).data[kind],row,"No-op edits preserve historical update time");
+  }
+  const creates=[
+    ["/users",{email:"record-date@example.invalid",display_name:"Record Date"},"user"],
+    ["/apps",{key:"record-date",name:"Record Date",description:"Record timestamps",launch_path:"/record-date/login"},"app"],
+    ["/organizations",{key:"record-date",name:"Record Date"},"organization"],
+  ];
+  const fresh={};
+  for(const [path,body,kind] of creates){
+    const start=Date.now(),r=await mutate(owner,path,"POST",body);
+    assert.equal(r.status,201);
+    const row=r.data[kind];
+    verifyIso(row.created_at,start,Date.now());assert.equal(row.created_at,row.updated_at);
+    fresh[kind]=row;
+  }
+  const edits=[
+    [`/users/${fresh.user.id}`,{display_name:"Record Date Revised"},"user",fresh.user],
+    [`/apps/${fresh.app.key}`,{name:"Record Date Revised",enabled:true},"app",fresh.app],
+    [`/organizations/${fresh.organization.id}`,{name:"Record Date Revised"},"organization",fresh.organization],
+  ];
+  for(const [path,body,kind,before] of edits){
+    const start=Date.now(),r=await mutate(owner,path,"PATCH",body);
+    assert.equal(r.status,200);
+    const after=r.data[kind];
+    verifyIso(after.updated_at,start,Date.now());
+    assert.equal(after.created_at,before.created_at);
+    assert.ok(Date.parse(after.updated_at)>Date.parse(before.updated_at));
+    assert.deepEqual((await mutate(owner,path,"PATCH",body)).data[kind],after);
+    fresh[kind]=after;
+  }
+  assert.equal((await mutate(owner,`/users/${fresh.user.id}`,"PATCH",{created_at:new Date(0).toISOString()})).status,400);
+  assert.equal((await mutate(owner,`/apps/${fresh.app.key}`,"PATCH",{updated_at:new Date(0).toISOString()})).status,400);
+  assert.equal((await mutate(owner,`/organizations/${fresh.organization.id}`,"PATCH",{created_at:null})).status,400);
+  const pairs=[
+    [await db.user.findUniqueOrThrow({where:{id:fresh.user.id}}),fresh.user],
+    [await db.application.findUniqueOrThrow({where:{key:fresh.app.key}}),fresh.app],
+    [await db.organization.findUniqueOrThrow({where:{id:fresh.organization.id}}),fresh.organization]
+  ];
+  for(const [persisted,row] of pairs){
+    assert.equal(persisted.createdAt.toISOString(),row.created_at);
+    assert.equal(persisted.updatedAt.toISOString(),row.updated_at);
+  }
+  // Membership/link/entitlement and launch activity do not pretend to edit rows.
+  assert.equal((await mutate(owner,`/organizations/${fresh.organization.id}/members/${fresh.user.id}`,"PUT")).status,204);
+  assert.equal((await mutate(owner,`/organizations/${fresh.organization.id}/apps/${fresh.app.key}`,"PUT")).status,204);
+  assert.equal((await mutate(owner,`/organizations/${fresh.organization.id}/members/${fresh.user.id}/apps/${fresh.app.key}`,"PUT")).status,204);
+  assert.equal((await opened(owner,fresh.app.key)).status,200);
+  const all=(await owner.request(manage)).data;
+  assert.deepEqual(all.users.find(u=>u.id===fresh.user.id),fresh.user);
+  assert.deepEqual(all.apps.find(a=>a.key===fresh.app.key),fresh.app);
+  assert.deepEqual(all.organizations.find(o=>o.id===fresh.organization.id),fresh.organization);
+  const catalog=(await owner.request(apps)).data.apps;
+  assert.ok(catalog.every(a=>!Object.hasOwn(a,"created_at")&&!Object.hasOwn(a,"updated_at")));
+  assert.ok(!Object.hasOwn((await owner.request(state)).data.user,"created_at"));
+  const run=promisify(execFile);
+  const cmd=(...args)=>run(process.execPath,["scripts/operator.js",...args],{
+    env:{...baseEnv,PORTAL_DATABASE_URL:testUrl},timeout:30000
+  });
+  const beforeCli=await db.application.findUniqueOrThrow({where:{key:"crm"}});
+  await cmd("disable-app","crm");
+  const afterCli=await db.application.findUniqueOrThrow({where:{key:"crm"}});
+  assert.equal(afterCli.createdAt,null);assert.ok(afterCli.updatedAt>beforeCli.updatedAt);
+  await cmd("disable-app","crm");
+  assert.equal((await db.application.findUniqueOrThrow({where:{key:"crm"}})).updatedAt.toISOString(),afterCli.updatedAt.toISOString());
 });
 
 test("managed account temporary password is returned once, requires restricted change and revokes all old sessions",async()=>{
@@ -698,6 +874,8 @@ test("managed account temporary password is returned once, requires restricted c
   assert.equal((await pendingOther.request(apps)).status,401);
   const after=await db.user.findUniqueOrThrow({where:{id:user.id}});
   assert.equal(after.mustChangePassword,false);
+  assert.equal(after.createdAt.toISOString(),stored.createdAt.toISOString());
+  assert.ok(after.updatedAt>stored.updatedAt);
   assert.ok(after.passwordHash!==stored.passwordHash&&await verifyPassword(next,after.passwordHash));
   assert.equal((await new Browser().signIn(details.email,false,{password:temp})).status,401);
   const fresh=new Browser();
@@ -882,6 +1060,8 @@ test("local owner bootstrap is create-on-empty only, rejects production and weak
   assert.equal(owner.role,"superadmin");assert.equal(owner.active,true);
   assert.equal(owner.mustChangePassword,false);
   assert.equal(owner.displayName,null);
+  assert.ok(owner.createdAt instanceof Date);
+  assert.equal(owner.updatedAt.toISOString(),owner.createdAt.toISOString());
   assert.ok(await verifyPassword(initial,owner.passwordHash),"Initial password stored as a hash");
   await db.grant.create({data:{userId:owner.id,appKey:"lms"}});
   await db.appVisit.create({data:{userId:owner.id,appKey:"lms",visitCount:2,lastVisitedAt:new Date()}});
@@ -897,6 +1077,8 @@ test("local owner bootstrap is create-on-empty only, rejects production and weak
   const after=await db.user.findUniqueOrThrow({where:{id:owner.id}});
   assert.ok(after.passwordHash===owner.passwordHash&&await verifyPassword(initial,after.passwordHash));
   assert.equal(after.sessionVersion,owner.sessionVersion);
+  assert.equal(after.createdAt.toISOString(),owner.createdAt.toISOString());
+  assert.equal(after.updatedAt.toISOString(),owner.updatedAt.toISOString());
   assert.equal(await db.grant.count({where:{userId:owner.id}}),1);
   assert.equal((await db.appVisit.findFirstOrThrow({where:{userId:owner.id}})).visitCount,2);
   assert.equal(await db.session.count({where:{userId:owner.id}}),1);

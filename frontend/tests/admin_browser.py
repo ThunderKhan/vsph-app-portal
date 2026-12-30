@@ -78,29 +78,128 @@ with tempfile.TemporaryDirectory() as tmp:
                 assert nav.locator('#dashboard-admin-links a').all_text_contents()==['Organizations','Applications','Users']
                 assert nav.get_by_role('link',name='Organizations',exact=True).get_attribute('aria-current')=='page'
                 assert not q.locator('.admin-tabs').count()
+                assert q.get_by_role('button',name='Add organization',exact=True).count()==1
+                q.locator('.admin-list-empty .admin-empty-illustration').wait_for()
+                assert q.locator('.admin-list-empty .admin-empty-illustration').count()==1
+                assert not q.get_by_text('Groups for portal membership and application availability.',exact=True).count()
+                shot(q,'empty-organizations.png')
                 q.get_by_role('button',name='Add organization',exact=True).click();d=dialog()
                 d.get_by_label('Organization key').fill('synthetic-team');d.get_by_label('Organization name').fill('Synthetic Learning Team')
                 submit(d,'Add organization');d.wait_for(state='hidden');q.get_by_role('row',name=re.compile('Synthetic Learning Team')).wait_for()
                 org=next(x for x in snap()['organizations'] if x['key']=='synthetic-team')
                 org_mark=mark_signature(q.get_by_role('row',name=re.compile('Synthetic Learning Team')))
                 assert org_mark[0]==str((org['id']-1)%4)
+                assert org['created_at'] and org['updated_at']
+                q.get_by_role('link',name=re.compile('Synthetic Learning Team')).click()
+                q.wait_for_url(origin+'/admin/organizations/'+str(org['id']))
+                q.get_by_role('heading',name='Edit organization',exact=True).wait_for()
+                details=q.get_by_role('region',name='Synthetic Learning Team organization resources');details.wait_for()
+                assert details.locator('time').evaluate_all('els=>els.map(e=>e.dateTime)')==[org['created_at'],org['updated_at']]
+                shot(q,'organization-detail-empty.png')
+                q.get_by_role('link',name='Back to organizations',exact=True).click();q.wait_for_url(origin+'/admin');q.get_by_role('row',name=re.compile('Synthetic Learning Team')).wait_for()
                 shot(q,'organizations.png');print('PASS organization',flush=True)
                 open_page('/admin/applications','Applications')
+                original=next(a for a in snap()['apps'] if a['key']=='crm')
+                assert original['launch_path']=='/crm/v2/login'
+                def edit_builtin(old_name,name,description):
+                    q.get_by_role('button',name='Edit '+old_name,exact=True).click();q.wait_for_url(origin+'/admin/applications/crm')
+                    d=q.locator('.admin-user-page');d.wait_for()
+                    assert not q.locator('dialog[open]').count()
+                    assert d.get_by_label('App key',exact=True).evaluate('el=>el.readOnly&&el.value==="crm"')
+                    assert d.get_by_label('Portal entry path',exact=True).evaluate('el=>el.readOnly&&el.value==="/crm/v2/login"')
+                    d.get_by_label('App name',exact=True).fill(name)
+                    d.get_by_label('Description (optional)',exact=True).fill(description)
+                    submit(d,'Save changes');d.get_by_role('heading',name=name,exact=True).wait_for()
+                    assert not q.locator('dialog[open]').count()
+                    q.get_by_role('link',name='Back to applications',exact=True).click();q.wait_for_url(origin+'/admin/applications')
+                    row=q.get_by_role('row',name=re.compile(re.escape(name)));row.wait_for()
+                    assert '/crm/v2/login' in row.inner_text() and not row.locator('.admin-status span').count()
+                    assert row.locator('.admin-app-cell small').all_text_contents()==([description] if description else [])
+                    stored=next(a for a in snap()['apps'] if a['key']=='crm')
+                    assert (stored['name'],stored['description'],stored['launch_path'],stored['builtin'])==(name,description,'/crm/v2/login',True)
+                edit_builtin(original['name'],'Synthetic CRM title','Synthetic CRM description')
+                edit_builtin('Synthetic CRM title',original['name'],original['description'])
+                print('PASS built-in editable display metadata and immutable entry path; text-only status',flush=True)
                 q.get_by_role('button',name='Add app',exact=True).click();d=dialog()
                 d.get_by_label('App key').fill('synthetic-reports');print('FIELD app key',flush=True)
-                d.get_by_label('App name').fill('Synthetic Reporting');d.get_by_label('Description (optional)').fill('Internal reporting example');d.get_by_label('Portal entry path').fill('//unsafe.invalid/login')
+                d.get_by_label('App name').fill('Synthetic Reporting');d.get_by_label('Description (optional)').fill('Internal reporting example')
+                shot(q,'create-app-step-one.png')
+                submit(d,'Continue');d.get_by_label('Portal entry path').wait_for();assert not any(x['key']=='synthetic-reports' for x in snap()['apps'])
+                d.get_by_label('Portal entry path').fill('//unsafe.invalid/login')
                 submit(d,'Add app');d.get_by_text('Use a safe portal path',exact=False).wait_for()
+                d.get_by_role('button',name='Back',exact=True).click();assert d.get_by_label('App name').input_value()=='Synthetic Reporting'
+                d.get_by_role('button',name='Continue',exact=True).click();assert d.get_by_label('Portal entry path').input_value()=='//unsafe.invalid/login'
                 d.get_by_label('Portal entry path').fill('/synthetic-reports/login');submit(d,'Add app');d.wait_for(state='hidden')
                 row=q.get_by_role('row',name=re.compile('Synthetic Reporting'));row.wait_for();assert next(x for x in snap()['apps'] if x['key']=='synthetic-reports')['enabled'] is False
-                row.get_by_role('button',name='Enable Synthetic Reporting',exact=True).click();d=dialog();submit(d,'Enable');d.wait_for(state='hidden');row.get_by_text('Active',exact=True).wait_for()
+                row.get_by_role('button',name='Edit Synthetic Reporting',exact=True).click();q.wait_for_url(origin+'/admin/applications/synthetic-reports')
+                q.get_by_role('heading',name='Edit app',exact=True).wait_for()
+                app_detail=q.get_by_role('region',name='Synthetic Reporting application details')
+                app_detail.get_by_role('button',name='Enable app',exact=True).click();d=dialog();submit(d,'Enable');d.wait_for(state='hidden')
+                app_detail.get_by_role('button',name='Disable app',exact=True).wait_for()
+                app=next(x for x in snap()['apps'] if x['key']=='synthetic-reports')
+                assert app_detail.locator('time').evaluate_all('els=>els.map(e=>e.dateTime)')==[app['created_at'],app['updated_at']]
+                assert '/synthetic-reports/login' in app_detail.inner_text()
+                shot(q,'application-detail.png')
+                q.get_by_role('link',name='Back to applications',exact=True).click();q.wait_for_url(origin+'/admin/applications');q.get_by_role('row',name=re.compile('Synthetic Reporting')).wait_for()
                 shot(q,'applications.png');print('PASS app validation + disabled/enable',flush=True)
                 q.get_by_role('link',name='For you',exact=True).click();q.get_by_role('region',name='Your apps').get_by_role('button',name='Open Synthetic Reporting').wait_for();print('PASS immediate catalog refresh',flush=True)
                 open_page('/admin/users','Users')
                 actor=avatar_src(q.locator('.dashboard-avatar-mark'))
                 assert avatar_src(q.get_by_role('row',name=re.compile('Portal Owner')))==actor
                 assert len({avatar_src(row) for row in q.locator('.admin-table-wrap tbody tr').all()})==4
+                assert all(row.locator('.admin-row-actions button').all_text_contents()==['Edit'] for row in q.locator('.admin-table-wrap tbody tr').all())
+                assert not q.locator('.admin-status span').count()
+                assert not q.get_by_text('Create portal login credentials and manage account roles.',exact=True).count()
+                before_selection=snap()
+                all_users=q.get_by_role('checkbox',name='Select all users',exact=True)
+                owner_checkbox=q.get_by_role('checkbox',name='Select portal-owner@example.invalid',exact=True)
+                owner_checkbox.check();assert all_users.evaluate('el=>el.indeterminate')
+                assert q.url==origin+'/admin/users'
+                all_users.check();assert all(q.locator('.admin-table-wrap tbody input[type=checkbox]').evaluate_all('els=>els.map(e=>e.checked)'))
+                all_users.uncheck();assert not any(q.locator('.admin-table-wrap tbody input[type=checkbox]').evaluate_all('els=>els.map(e=>e.checked)'))
+                assert before_selection==snap()
+                q.get_by_role('searchbox',name='Search users').fill('portal-member')
+                assert q.locator('.admin-table-wrap tbody tr').count()==1
+                q.get_by_role('checkbox',name='Select all matching users').check()
+                assert q.get_by_role('checkbox',name='Select portal-member@example.invalid').is_checked()
+                q.get_by_role('button',name='Clear table search',exact=True).click()
+                assert not any(q.locator('.admin-table-wrap tbody input[type=checkbox]').evaluate_all('els=>els.map(e=>e.checked)'))
+                def add_filter(field,value):
+                    q.get_by_role('button',name='Filter',exact=True).click()
+                    q.get_by_role('dialog',name='Add filter').get_by_role('button',name=field,exact=True).click()
+                    filter_editor=q.get_by_role('dialog',name='Edit '+field)
+                    filter_editor.get_by_role('button',name=value,exact=True).click()
+                    filter_editor.get_by_role('button',name='Apply',exact=True).click()
+                add_filter('Role','User')
+                assert q.locator('.admin-table-wrap tbody tr').count()==2
+                add_filter('Status','Active')
+                assert q.locator('.admin-table-wrap tbody tr').count()==2
+                q.get_by_role('button',name=re.compile('Match all filters')).click()
+                assert q.locator('.admin-table-wrap tbody tr').count()==4
+                q.get_by_role('button',name='Clear all',exact=True).click()
+                q.get_by_role('searchbox',name='Search users').fill('fictional-no-match')
+                q.get_by_role('heading',name='No matching results',exact=True).wait_for()
+                assert q.get_by_role('checkbox',name='Select all matching users').is_disabled()
+                assert not q.locator('.admin-list-empty').count()
+                q.get_by_role('button',name='Clear filters',exact=True).click()
+                assert q.locator('.admin-table-wrap tbody tr').count()==4 and before_selection==snap()
+                print('PASS real local search/facets, AND/OR, filtered selection reset and no-match recovery',flush=True)
+                q.get_by_role('button',name='Edit portal-owner@example.invalid',exact=True).click()
+                q.wait_for_url(origin+'/admin/users/'+str(logins['user']['id']))
+                own=q.get_by_role('region',name='Account access');own.wait_for()
+                assert own.get_by_label('Portal role').is_disabled() and not own.get_by_role('button',name='Disable user',exact=True).count()
+                q.get_by_role('link',name='Back to users',exact=True).click();q.wait_for_url(origin+'/admin/users')
                 q.get_by_role('button',name='Create user',exact=True).click();d=dialog()
                 email='synthetic-reader@example.invalid';d.get_by_label('Email',exact=True).fill(email);d.get_by_label('Display name',exact=True).fill('Synthetic Reader')
+                submit(d,'Continue')
+                roles=d.get_by_role('radiogroup',name='Portal role');roles.wait_for()
+                assert roles.get_by_role('radio',name='User',exact=True).get_attribute('aria-checked')=='true'
+                assert not any(x['email']==email for x in snap()['users'])
+                roles.get_by_role('button',name='Remove User role selection').click()
+                submit(d,'Create user');d.get_by_text('Choose a portal role.',exact=True).wait_for()
+                roles.get_by_role('radio',name='Admin',exact=True).click()
+                roles.get_by_role('radio',name='User',exact=True).click()
+                shot(q,'create-user-role-step.png')
                 submit(d,'Create user');q.get_by_role('dialog',name='User created').wait_for();d=dialog()
                 field=d.locator('#temporary-password');assert field.get_attribute('type')=='password'
                 temp=field.input_value();assert len(temp)>=15;secret_values.append(temp);d.get_by_role('button',name='Done').click();d.wait_for(state='hidden')
@@ -109,7 +208,7 @@ with tempfile.TemporaryDirectory() as tmp:
                 reader_avatar=avatar_src(q.get_by_role('row',name=re.compile('Synthetic Reader')))
                 assert reader_avatar!=actor
                 open_page('/admin','Organizations')
-                q.get_by_role('button',name='Manage Synthetic Learning Team').click()
+                q.get_by_role('button',name='Edit Synthetic Learning Team').click()
                 details=q.get_by_role('region',name='Synthetic Learning Team organization resources')
                 assert mark_signature(details.locator('.admin-detail-heading'))==org_mark
                 details.get_by_label('Add a member').select_option(str(usr['id']))
@@ -118,9 +217,36 @@ with tempfile.TemporaryDirectory() as tmp:
                 details.get_by_label('Make an app available').select_option('synthetic-reports')
                 details.get_by_role('button',name='Add app',exact=True).click();q.get_by_text('App made available. No access granted yet.',exact=True).wait_for()
                 open_page('/admin/users','Users')
-                q.get_by_role('button',name='Manage access for '+email,exact=True).click()
+                q.get_by_role('button',name='Edit '+email,exact=True).click()
                 q.wait_for_url(origin+'/admin/users/'+str(usr['id']))
-                q.get_by_role('region',name='Account access').wait_for()
+                access=q.get_by_role('region',name='Account access');access.wait_for()
+                assert q.get_by_role('heading',name='Edit user',exact=True).count()==1 and not q.locator('dialog[open]').count()
+                assert access.get_by_label('Email',exact=True).evaluate('el=>el.readOnly')
+                assert access.locator('time').evaluate_all('els=>els.map(e=>e.dateTime)')==[usr['created_at'],usr['updated_at']]
+                access.get_by_label('Display name (optional)').fill('Uncommitted Name')
+                access.get_by_label('Portal role').select_option('admin')
+                assert access.get_by_role('button',name='Disable user',exact=True).is_disabled()
+                access.get_by_role('button',name='Cancel',exact=True).click();q.wait_for_url(origin+'/admin/users')
+                assert next(x for x in snap()['users'] if x['id']==usr['id'])['display_name']=='Synthetic Reader'
+                assert next(x for x in snap()['users'] if x['id']==usr['id'])['role']=='user'
+                q.get_by_role('button',name='Edit '+email,exact=True).click();q.wait_for_url(origin+'/admin/users/'+str(usr['id']));access.wait_for()
+                access.get_by_label('Display name (optional)').fill('Revised Reader')
+                access.get_by_label('Portal role').select_option('admin')
+                access.get_by_role('button',name='Save changes',exact=True).click()
+                access.get_by_role('heading',name='Revised Reader',exact=True).wait_for()
+                updated=next(x for x in snap()['users'] if x['id']==usr['id'])
+                assert updated['role']=='admin' and updated['display_name']=='Revised Reader' and updated['must_change_password']
+                access.get_by_label('Display name (optional)').fill('Synthetic Reader')
+                access.get_by_label('Portal role').select_option('user')
+                access.get_by_role('button',name='Save changes',exact=True).click()
+                access.get_by_role('heading',name='Synthetic Reader',exact=True).wait_for()
+                access.get_by_role('button',name='Disable user',exact=True).click();d=dialog();submit(d,'Disable');d.wait_for(state='hidden')
+                access.get_by_role('button',name='Enable user',exact=True).wait_for()
+                assert next(x for x in snap()['users'] if x['id']==usr['id'])['active'] is False
+                access.get_by_role('button',name='Enable user',exact=True).click();d=dialog();submit(d,'Enable');d.wait_for(state='hidden')
+                access.get_by_role('button',name='Disable user',exact=True).wait_for()
+                assert next(x for x in snap()['users'] if x['id']==usr['id'])['active'] is True
+                print('PASS standalone user edit save/cancel, role and confirmed status changes, own-account protection',flush=True)
                 assert avatar_src(q.locator('.admin-detail-heading .admin-account-identity'))==reader_avatar
                 assert mark_signature(q.locator('.admin-association-list .admin-organization-identity'))==org_mark
                 print('PASS stable shared decorative identity marks across table, detail, roster and membership',flush=True)
@@ -167,7 +293,7 @@ with tempfile.TemporaryDirectory() as tmp:
                 print('PASS actual force-change, invalid old credentials, valid new login, normal admin denial',flush=True)
                 # Revoke/disable: explicit grant direct path plus server-side user session check.
                 open_page('/admin/users','Users')
-                q.get_by_role('button',name='Manage access for '+email,exact=True).click()
+                q.get_by_role('button',name='Edit '+email,exact=True).click()
                 q.wait_for_url(origin+'/admin/users/'+str(usr['id']))
                 q.get_by_role('region',name='Account access').wait_for()
                 q.get_by_role('button',name='Revoke Synthetic Reporting through Synthetic Learning Team').click()
@@ -175,7 +301,10 @@ with tempfile.TemporaryDirectory() as tmp:
                 u.reload(wait_until='domcontentloaded');u.get_by_text('No apps are available to this account.',exact=False).wait_for()
                 q.get_by_label('App',exact=True).select_option('synthetic-reports');q.get_by_role('button',name='Grant direct access',exact=True).click();q.get_by_text('Direct access granted.',exact=True).wait_for()
                 u.reload(wait_until='domcontentloaded');u.get_by_role('region',name='Your apps').get_by_role('button',name='Open Synthetic Reporting').wait_for()
-                open_page('/admin/applications','Applications');q.get_by_role('button',name='Disable Synthetic Reporting').click();d=dialog();submit(d,'Disable');d.wait_for(state='hidden');q.get_by_role('row',name=re.compile('Synthetic Reporting')).get_by_text('Disabled',exact=True).wait_for()
+                open_page('/admin/applications','Applications');q.get_by_role('button',name='Edit Synthetic Reporting').click();q.wait_for_url(origin+'/admin/applications/synthetic-reports')
+                app_detail=q.get_by_role('region',name='Synthetic Reporting application details')
+                app_detail.get_by_role('button',name='Disable app',exact=True).click();d=dialog();submit(d,'Disable');d.wait_for(state='hidden')
+                app_detail.get_by_role('button',name='Enable app',exact=True).wait_for()
                 u.reload(wait_until='domcontentloaded');u.get_by_text('No apps are available to this account.',exact=False).wait_for()
                 print('PASS revoke, direct grant, and disable affect actual launcher',flush=True)
                 # Existing user or reserved admin cannot access management; mobile focus and no overflow.
@@ -186,6 +315,18 @@ with tempfile.TemporaryDirectory() as tmp:
                 m.goto(origin+'/admin/users/'+str(usr['id']),wait_until='domcontentloaded');m.get_by_role('region',name='Account access').wait_for();assert m.evaluate('document.documentElement.scrollWidth<=innerWidth');shot(m,'mobile-access.png')
                 assert not errors, 'Browser errors detected';file.flush();assert all(s not in log.read_text(errors='replace') and all(s not in line for line in console) for s in secret_values)
                 print('PASS mobile layout and native dialog, no credential logs',flush=True)
+                # Another active window changes the shared session cookie without
+                # firing a visibility event. A sibling admin navigation must
+                # revalidate the current actor before rendering record data.
+                switched=context(viewport={'width':1024,'height':768});login(switched,'portal-owner@example.invalid',pw)
+                w=switched.new_page();w.set_default_timeout(12000)
+                w.goto(origin+'/admin/users',wait_until='domcontentloaded');w.get_by_role('row',name=re.compile('Portal Owner')).wait_for()
+                login(switched,'portal-member@example.invalid',pw)
+                w.get_by_role('link',name=re.compile('Portal Owner')).click()
+                w.wait_for_url(origin+'/dashboard')
+                assert not w.get_by_role('region',name='Account access').count()
+                assert not w.get_by_role('row',name=re.compile('Portal Owner')).count()
+                print('PASS sibling admin navigation rechecks changed cookie actor and clears prior data',flush=True)
                 b.close()
         finally:
             for proc in (v,a):

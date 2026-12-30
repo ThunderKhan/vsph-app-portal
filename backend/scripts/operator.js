@@ -4,7 +4,7 @@ import { Writable } from "node:stream";
 import { connectDatabase } from "../src/db.js";
 import { normalizeEmail, validEmail, hashPassword } from "../src/security.js";
 import { destinations } from "../src/access.js";
-import { serializable,wouldLockout } from "../src/management-policy.js";
+import { serializable,wouldLockout,creationTimes } from "../src/management-policy.js";
 
 const roles = new Set(["superadmin","admin","user"]);
 // Only fixed, operator-safe messages from our own input checks may be printed.
@@ -71,7 +71,11 @@ async function execute(db,[action,first,second,...extra]) {
   }
   if (appAction) {
     if (!Object.hasOwn(destinations,first)) throw new OperatorInputError("Unknown application. Use crm or lms.");
-    await db.application.update({where:{key:first},data:{enabled:action==="enable-app"}});
+    const enabled=action==="enable-app";
+    await db.$transaction(async tx=>{
+      const current=await tx.application.findUniqueOrThrow({where:{key:first},select:{enabled:true}});
+      if(current.enabled!==enabled)await tx.application.update({where:{key:first},data:{enabled,updatedAt:new Date()}});
+    },serializable);
     return;
   }
   const email=normalizeEmail(first);
@@ -80,12 +84,16 @@ async function execute(db,[action,first,second,...extra]) {
   if (action==="create") {
     if (!roles.has(second)) throw new OperatorInputError("Unknown role. Use superadmin, admin or user.");
     if (user) throw new OperatorInputError("Account already exists. To set a new password, use change-password with the account email.");
-    await db.user.create({data:{email,role:second,passwordHash:await askPassword(email)}});
+    await db.user.create({data:{email,role:second,passwordHash:await askPassword(email),...creationTimes()}});
     return;
   }
   if (!user) throw new OperatorInputError("Portal account does not exist in this database.");
   if (action==="set-name") {
-    await db.user.update({where:{id:user.id},data:{displayName:normalizeDisplayName(second)}});
+    const displayName=normalizeDisplayName(second);
+    await db.$transaction(async tx=>{
+      const current=await tx.user.findUniqueOrThrow({where:{id:user.id},select:{displayName:true}});
+      if(current.displayName!==displayName)await tx.user.update({where:{id:user.id},data:{displayName,updatedAt:new Date()}});
+    },serializable);
     return;
   }
   if (action==="grant" || action==="revoke") {
@@ -102,7 +110,9 @@ async function execute(db,[action,first,second,...extra]) {
     const current=await tx.user.findUnique({where:{id:user.id}});
     if(!current)throw new OperatorInputError("Portal account does not exist in this database.");
     if(await wouldLockout(tx,current,data))throw new OperatorInputError("Cannot disable the last active, fully provisioned superadmin.");
-    await tx.user.update({where:{id:user.id},data});
+    // Session-only revocation is not a profile/credential modification.
+    const recorded=Object.hasOwn(data,"passwordHash")||(Object.hasOwn(data,"active")&&data.active!==current.active);
+    await tx.user.update({where:{id:user.id},data:{...data,...(recorded?{updatedAt:new Date()}:{})}});
     await tx.session.deleteMany({where:{userId:user.id}});
   },serializable);
 }

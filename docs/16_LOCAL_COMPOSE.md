@@ -26,7 +26,7 @@ For every subsequent start, use **only** `docker compose up --build -d` from the
 ## How it works
 
 - `db`: MariaDB on a private Docker network and project-scoped named volume `vsph-app-portal-local_portal-data`, with an independent dedicated database and account.
-- `provision`: one-shot backend image waits for MariaDB health, applies the five committed Prisma migrations (and future committed migrations), then creates a superadmin **only if the entire user table is empty**. Nonempty databases are not re-seeded.
+- `provision`: one-shot backend image waits for MariaDB health, applies all committed Prisma migrations, then creates a superadmin **only if the entire user table is empty**. Nonempty databases are not re-seeded.
 - `backend`: same compiled server/image waits for successful provisioning and DB health. Its explicit local-Compose mode accepts only the private `db:3306/vsph_portal_local` service/account; local manual and production TLS guards are separate. It does not publish an API port or receive the plaintext bootstrap password.
 - `frontend`: production-built React assets served by Nginx, with deep-link fallback. Nginx forwards `/portal-api/*` to the private backend, preserving the browser's exact Host/Origin, cookie and CSRF boundaries. Only `127.0.0.1:5173` is published. The database and API are not exposed on the host.
 - The root `.env` is not copied into either image. It contains local bootstrap secrets, so anyone with local Docker-administrator or file access must be trusted. No mail is sent. Do not use this loopback-only configuration as a public production deployment.

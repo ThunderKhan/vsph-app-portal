@@ -6,7 +6,7 @@ Required logical relations; actual schema/migrations authoritative after impleme
 | --- | --- |
 | Principal | Stable ID, unique normalized email, password hash only, restricted role enum (superadmin/admin/user), enabled status, nullable display name (trusted operator or fully activated superadmin; optional), must_change_password (existing accounts false; newly managed users true until change). No imported production records. |
 | Session | Cryptographically random database-backed opaque session; token digest, principal relation, bounded expiry/revocation, optional remembered duration. No plaintext token stored/logged or in response body. |
-| App registry | Unique stable key, approved name/description, server-validated same-origin login path, enabled flag and built-in marker; immutable built-in metadata/path, new apps initially disabled. Unknown/inactive app not launchable. |
+| App registry | Unique stable key, approved name/description, server-validated same-origin login path, enabled flag and built-in marker; immutable built-in key/path; editable display name/description, new apps initially disabled. Unknown/inactive app not launchable. Management record dates are nullable and only actual entity writes capture them; unknown legacy dates remain null. |
 | App grant | Unique direct principal+app association; existing direct grants retained; current policy evaluated on every protected request. |
 | Organization | Stable portal ID/key, name and enabled flag; not product tenant. |
 | Membership | Unique organization+principal association; membership alone grants no access. |

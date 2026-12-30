@@ -1,8 +1,9 @@
 import { isLaunchDestination, isRegistryKey, PortalActorMismatchError, PortalApiError, request, type PortalRole } from './portal-api'
 
-export type ManagedUser = { id: number; email: string; display_name: string | null; role: PortalRole; active: boolean; must_change_password: boolean }
-export type Organization = { id: number; key: string; name: string; enabled: boolean }
-export type ManagedApp = { key: string; name: string; description: string; launch_path: string | null; enabled: boolean; builtin: boolean }
+export type EntityDates = { created_at: string|null; updated_at: string|null }
+export type ManagedUser = EntityDates & { id: number; email: string; display_name: string | null; role: PortalRole; active: boolean; must_change_password: boolean }
+export type Organization = EntityDates & { id: number; key: string; name: string; enabled: boolean }
+export type ManagedApp = EntityDates & { key: string; name: string; description: string; launch_path: string | null; enabled: boolean; builtin: boolean }
 export type Membership = { organization_id: number; user_id: number }
 export type OrganizationApp = { organization_id: number; app_key: string }
 export type AppGrant = { user_id: number; app_key: string; organization_id: number | null }
@@ -52,18 +53,28 @@ function items<T>(value: unknown, parse: (item: unknown) => T): T[] {
   if (!Array.isArray(value)) throw new Error('Invalid management response')
   return value.map(parse)
 }
+function timestamp(value:unknown): string|null {
+  if(value===null)return null
+  if(typeof value!=='string')throw new Error('Invalid management timestamp')
+  const parsed=new Date(value)
+  if(!Number.isFinite(parsed.getTime())||parsed.toISOString()!==value)throw new Error('Invalid management timestamp')
+  return value
+}
+function entityDates(value:Record<string,unknown>): EntityDates {
+  return {created_at:timestamp(value.created_at),updated_at:timestamp(value.updated_at)}
+}
 function user(value: unknown): ManagedUser {
   const r = record(value)
-  return { id: id(r.id), email: str(r.email,254), display_name: r.display_name === null ? null : str(r.display_name,100), role: parseRole(r.role), active: bool(r.active), must_change_password: bool(r.must_change_password) }
+  return { ...entityDates(r), id: id(r.id), email: str(r.email,254), display_name: r.display_name === null ? null : str(r.display_name,100), role: parseRole(r.role), active: bool(r.active), must_change_password: bool(r.must_change_password) }
 }
 function organization(value: unknown): Organization {
   const r = record(value)
-  return {id:id(r.id),key:key(r.key),name:str(r.name,80),enabled:bool(r.enabled)}
+  return {...entityDates(r),id:id(r.id),key:key(r.key),name:str(r.name,80),enabled:bool(r.enabled)}
 }
 function app(value: unknown): ManagedApp {
   const r = record(value), k = appIdentifier(r.key), path = r.launch_path === null ? null : str(r.launch_path,200), builtin = bool(r.builtin), enabled = bool(r.enabled)
   if (builtin !== (k === 'crm' || k === 'lms') || (path !== null && !isLaunchDestination(k,path)) || (path === null && builtin)) throw new Error('Invalid management application')
-  return {key:k,name:str(r.name,80),description:str(r.description,240,true),launch_path:path,enabled,builtin}
+  return {...entityDates(r),key:k,name:str(r.name,80),description:str(r.description,240,true),launch_path:path,enabled,builtin}
 }
 export async function getManagement(expectedUserId: number, signal?: AbortSignal): Promise<ManagementSnapshot> {
   const response = await request('/portal-api/manage', { signal }), data = record(await response.json())

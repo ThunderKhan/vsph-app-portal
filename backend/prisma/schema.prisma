@@ -21,6 +21,8 @@ model User {
   role           Role      @default(user)
   active         Boolean   @default(true)
   sessionVersion Int       @default(1)
+  createdAt      DateTime? @db.DateTime(3)
+  updatedAt      DateTime? @db.DateTime(3)
   grants         Grant[]
   sessions       Session[]
   visits         AppVisit[]
@@ -34,6 +36,8 @@ model Application {
   description String @default("") @db.VarChar(240)
   launchPath String? @db.VarChar(200)
   enabled   Boolean @default(true)
+  createdAt DateTime? @db.DateTime(3)
+  updatedAt DateTime? @db.DateTime(3)
   grants    Grant[]
   visits    AppVisit[]
   organizations OrganizationApplication[]
@@ -88,6 +92,8 @@ model Organization {
   key String @unique @db.VarChar(64)
   name String @db.VarChar(80)
   enabled Boolean @default(true)
+  createdAt DateTime? @db.DateTime(3)
+  updatedAt DateTime? @db.DateTime(3)
   members OrganizationMembership[]
   applications OrganizationApplication[]
   @@map("portal_organizations")
