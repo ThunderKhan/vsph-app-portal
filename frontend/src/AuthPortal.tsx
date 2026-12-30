@@ -6,7 +6,7 @@ import { DASHBOARD_PATH, LOGIN_PATH, portalRoute, setPortalRoute, type Dashboard
 import type { AuthenticatedSession, PortalSession, SignInCredentials, SignInResult } from './portal-api'
 
 function samePrincipal(first: AuthenticatedSession, second: PortalSession): second is AuthenticatedSession {
-  return second.authenticated && first.user.id === second.user.id && first.user.email === second.user.email && first.user.role === second.user.role
+  return second.authenticated && first.user.id === second.user.id && first.user.email === second.user.email && first.user.role === second.user.role && first.csrf_token === second.csrf_token
 }
 
 export default function AuthPortal() {

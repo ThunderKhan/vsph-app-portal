@@ -1,12 +1,26 @@
-import { useCallback, useEffect, useRef, useState, type FormEvent, type KeyboardEvent, type MouseEvent, type ReactNode } from 'react'
-import { getApps, getFrequentApps, getSession, isExpired, launchApp, PortalApiError, signOut } from './portal-api'
+import { Component, lazy, Suspense, useCallback, useEffect, useId, useRef, useState, type FormEvent, type KeyboardEvent, type MouseEvent, type ReactNode, type RefObject } from 'react'
+import { getApps, getFrequentApps, getSession, isExpired, launchApp, PortalActorMismatchError, PortalApiError, signOut } from './portal-api'
 import type { AuthenticatedSession, FrequentApp, PortalApp, PortalSession } from './portal-api'
-import AccountAvatar from './AccountAvatar'
-import { routeTitle, type DashboardRoute } from './portal-routes'
+import { type DashboardRoute } from './portal-routes'
+
+// Keep the substantial avatar definition off the public login bundle.
+const GeneratedAccountAvatar = lazy(() => import('./AccountAvatar'))
+function AvatarFallback() {
+  return <span className="account-avatar account-avatar-loading" aria-hidden="true"><Icon name="user" /></span>
+}
+class AvatarBoundary extends Component<{ children: ReactNode }, { failed: boolean }> {
+  state = { failed: false }
+  static getDerivedStateFromError() { return { failed: true } }
+  render() { return this.state.failed ? <AvatarFallback /> : this.props.children }
+}
+function AccountAvatar({ userId }: { userId: number }) {
+  return <AvatarBoundary key={userId}><Suspense fallback={<AvatarFallback />}><GeneratedAccountAvatar userId={userId} /></Suspense></AvatarBoundary>
+}
 
 // Local outline icons share the existing VSPH 24-unit icon grid.
 const icons = {
   panel: ['M3 5h18v14H3z', 'M9 5v14', 'M15 9l-3 3l3 3'],
+  panelExpand: ['M3 5h18v14H3z', 'M9 5v14', 'M12 9l3 3l-3 3'],
   home: ['M3 11l9-8l9 8v9h-6v-6H9v6H3z'],
   recent: ['M12 22a10 10 0 1 0 0-20a10 10 0 0 0 0 20z', 'M12 6v6l4 2'],
   grid: ['M3 3h7v7H3z', 'M14 3h7v7h-7z', 'M3 14h7v7H3z', 'M14 14h7v7h-7z'],
@@ -17,6 +31,7 @@ const icons = {
   logout: ['M10 4H4v16h6', 'M8 12h13', 'M17 8l4 4l-4 4'],
   arrow: ['M5 12h14', 'M14 7l5 5l-5 5'],
   close: ['M6 6l12 12', 'M18 6L6 18'],
+  settings: ['M12 9a3 3 0 1 0 0 6a3 3 0 0 0 0-6z', 'M10 3h4l.6 2.5 2 .9 2.2-1.2 2 3.5-1.8 1.8v3l1.8 1.8-2 3.5-2.3-1.2-2 .9L14 21h-4l-.6-2.5-2-.9-2.2 1.2-2-3.5L5 13.5v-3L3.2 8.7l2-3.5 2.2 1.2 2-.9L10 3z'],
 } as const
 
 type IconName = keyof typeof icons
@@ -32,7 +47,7 @@ function AppMark({ app, className = '' }: { app: PortalApp; className?: string }
 }
 
 function samePrincipal(first: AuthenticatedSession, second: PortalSession): second is AuthenticatedSession {
-  return second.authenticated && first.user.id === second.user.id && first.user.email === second.user.email && first.user.role === second.user.role
+  return second.authenticated && first.user.id === second.user.id && first.user.email === second.user.email && first.user.role === second.user.role && first.csrf_token === second.csrf_token
 }
 
 type HistoryState = { kind: 'error' } | { kind: 'ready'; apps: FrequentApp[] }
@@ -42,6 +57,7 @@ const navigation = [
   { route: '/dashboard', name: 'For you', icon: 'home' },
   { route: '/recent', name: 'Recent', icon: 'recent' },
   { route: '/apps', name: 'All apps', icon: 'grid' },
+  { route: '/settings', name: 'Settings', icon: 'settings' },
 ] as const
 
 function localNavigation(event: MouseEvent<HTMLAnchorElement>, navigate: () => void) {
@@ -82,7 +98,18 @@ function AccountMenu({ userId, disabled, profile, logout }: { userId: number; di
   function keyboard(event: KeyboardEvent<HTMLDivElement>) {
     const index = items.current.indexOf(document.activeElement as HTMLButtonElement)
     if (event.key === 'Escape') { event.preventDefault(); close(true) }
-    else if (event.key === 'Tab') close()
+    else if (event.key === 'Tab') {
+      event.preventDefault()
+      const modal = box.current?.closest<HTMLElement>('[aria-modal="true"]')
+      const scope = modal ?? document
+      const tabbable = Array.from(scope.querySelectorAll<HTMLElement>('a[href],button:not([disabled]),input:not([disabled]),[tabindex]'))
+        .filter(el => el.tabIndex >= 0 && el.getClientRects().length > 0 && !el.closest('[inert],[aria-hidden="true"]'))
+      const origin = trigger.current ? tabbable.indexOf(trigger.current) : -1
+      const offset = event.shiftKey ? -1 : 1
+      const next = modal && tabbable.length ? tabbable[(origin + offset + tabbable.length) % tabbable.length] : tabbable[origin + offset]
+      close()
+      ;(next ?? trigger.current)?.focus()
+    }
     else if (['ArrowDown', 'ArrowUp', 'Home', 'End'].includes(event.key)) {
       event.preventDefault()
       const next = event.key === 'Home' ? 0 : event.key === 'End' ? 1 : (index + (event.key === 'ArrowDown' ? 1 : -1) + 2) % 2
@@ -102,20 +129,21 @@ function AccountMenu({ userId, disabled, profile, logout }: { userId: number; di
   </div>
 }
 
-function AppSearch({ query, setQuery, matches, catalogReady, busy, showAll, launch }: {
-  query: string; setQuery: (value: string) => void; matches: PortalApp[]; catalogReady: boolean; busy: boolean; showAll: () => void; launch: (key: string) => void
+function AppSearch({ query, setQuery, matches, catalogKind, busy, showAll, launch, field, retry }: {
+  query: string; setQuery: (value: string) => void; matches: PortalApp[]; catalogKind: Catalog['kind']; busy: boolean; showAll: () => void; launch: (key: string) => void; field: RefObject<HTMLInputElement | null>; retry: () => void
 }) {
   const [open, setOpen] = useState(false)
-  const field = useRef<HTMLInputElement>(null)
   const visible = open && query.trim().length > 0
+  const searchStatus = !visible ? '' : catalogKind === 'loading' ? 'Loading your apps…' : catalogKind === 'error' ? 'Couldn’t load your apps.' : matches.length === 0 ? 'No matching apps.' : `${matches.length} matching ${matches.length === 1 ? 'app' : 'apps'}.`
   function submit(event: FormEvent) { event.preventDefault(); setOpen(false); showAll() }
   return <form className="dashboard-search" role="search" aria-label="Search applications" onSubmit={submit}
     onBlur={event => { if (!event.currentTarget.contains(event.relatedTarget as Node)) setOpen(false) }}
-    onKeyDown={event => { if (event.key === 'Escape') { event.preventDefault(); setOpen(false); field.current?.focus() } }}>
-    <div className="dashboard-search-field"><Icon name="search" /><input ref={field} type="search" aria-label="Search apps" placeholder="Search" value={query} autoComplete="off"
+    onKeyDown={event => { if (event.key === 'Escape' && visible) { event.preventDefault(); setOpen(false); field.current?.focus() } }}>
+    <div className="dashboard-search-field"><Icon name="search" /><input ref={field} type="search" name="app-search" aria-label="Search apps" placeholder="Search" title="Search apps (Ctrl+K)" value={query} autoComplete="off"
       aria-controls={visible ? 'app-search-results' : undefined} disabled={busy} onFocus={() => setOpen(true)} onChange={event => { setQuery(event.currentTarget.value); setOpen(true) }} /></div>
+    <span className="dashboard-sr-only" role="status" aria-live="polite" aria-atomic="true">{searchStatus}</span>
     {visible && <div id="app-search-results" className="dashboard-popover dashboard-search-results" aria-label="Search results">
-      {!catalogReady ? <p role="status">App catalog unavailable.</p> : matches.length === 0 ? <p>No matching apps.</p> : <ul>{matches.map(app => <li key={app.key}>
+      {catalogKind === 'loading' ? <p>Loading your apps…</p> : catalogKind === 'error' ? <div className="dashboard-search-recovery"><p>Couldn’t load your apps.</p><button type="button" onClick={retry}>Try again</button></div> : matches.length === 0 ? <p>No matching apps.</p> : <ul>{matches.map(app => <li key={app.key}>
         <button type="button" disabled={busy} onClick={() => { setOpen(false); launch(app.key) }}><AppMark app={app} /><span>{app.name}</span><Icon name="arrow" /></button>
       </li>)}</ul>}
     </div>}
@@ -127,17 +155,19 @@ function SectionHeader({ title, children }: { title: string; children?: ReactNod
 }
 
 function AppCard({ app, busy, active, launch }: { app: PortalApp; busy: boolean; active: boolean; launch: (key: string) => void }) {
-  return <button type="button" className="dashboard-app-card dashboard-interactive-card" disabled={busy} onClick={() => launch(app.key)} aria-label={`Open ${app.name}`}>
+  const descriptionId = useId()
+  return <button type="button" className="dashboard-app-card dashboard-interactive-card" disabled={busy} onClick={() => launch(app.key)} aria-label={`Open ${app.name}`} aria-describedby={descriptions[app.key] ? descriptionId : undefined}>
     <span className="dashboard-app-cover"><AppMark app={app} /></span>
-    <span className="dashboard-app-copy"><span className="dashboard-app-name">{active ? `Opening ${app.name}…` : app.name}</span>{descriptions[app.key] && <span className="dashboard-app-description">{descriptions[app.key]}</span>}</span>
+    <span className="dashboard-app-copy"><span className="dashboard-app-name">{active ? `Opening ${app.name}…` : app.name}</span>{descriptions[app.key] && <span id={descriptionId} className="dashboard-app-description">{descriptions[app.key]}</span>}</span>
   </button>
 }
 function HistoryCard({ app, busy, launch }: { app: FrequentApp; busy: boolean; launch: (key: string) => void }) {
+  const countId = useId(), dateId = useId()
   const visited = new Intl.DateTimeFormat(undefined, { dateStyle: 'medium', timeStyle: 'short' }).format(new Date(app.last_visited_at))
-  return <button type="button" className="dashboard-history-card dashboard-interactive-card" disabled={busy} onClick={() => launch(app.key)} aria-label={`Open ${app.name}`}>
+  return <button type="button" className="dashboard-history-card dashboard-interactive-card" disabled={busy} onClick={() => launch(app.key)} aria-label={`Open ${app.name}`} aria-describedby={`${countId} ${dateId}`}>
     <AppMark app={app} /><span className="dashboard-app-name">{app.name}</span>
-    <span className="dashboard-app-description">Opened {app.visit_count} {app.visit_count === 1 ? 'time' : 'times'} through this portal</span>
-    <time dateTime={app.last_visited_at} className="dashboard-history-date">{visited}</time>
+    <span id={countId} className="dashboard-app-description">Opened {app.visit_count} {app.visit_count === 1 ? 'time' : 'times'} through this portal</span>
+    <time id={dateId} dateTime={app.last_visited_at} className="dashboard-history-date">{visited}</time>
   </button>
 }
 
@@ -159,6 +189,20 @@ function Profile({ session }: { session: AuthenticatedSession }) {
   return <section className="dashboard-page" aria-labelledby="profile-heading"><h1 id="profile-heading">Profile</h1><div className="dashboard-profile"><AccountAvatar userId={session.user.id} /><dl><dt>Email</dt><dd>{session.user.email}</dd><dt>Role</dt><dd>{role}</dd></dl></div></section>
 }
 
+function Settings() {
+  return <section className="dashboard-page" aria-labelledby="settings-heading">
+    <h1 id="settings-heading">Settings</h1>
+    <div className="dashboard-settings-panel">
+      <h2>Keyboard shortcuts</h2>
+      <dl className="dashboard-shortcuts">
+        <div><dt>Search apps</dt><dd><kbd>Ctrl</kbd><span>+</span><kbd>K</kbd></dd></div>
+        <div><dt>Expand or collapse sidebar</dt><dd><kbd>Ctrl</kbd><span>+</span><kbd>Shift</kbd><span>+</span><kbd>S</kbd></dd></div>
+      </dl>
+      <p>If your browser uses these shortcuts, use the sidebar buttons instead. Account settings aren’t available in the portal.</p>
+    </div>
+  </section>
+}
+
 export default function Dashboard({ session, route, onNavigate, refreshSession, sessionNotice }: {
   session: AuthenticatedSession; route: DashboardRoute; onNavigate: (route: DashboardRoute) => void;
   refreshSession: (message?: string) => void; sessionNotice: string | null
@@ -169,36 +213,48 @@ export default function Dashboard({ session, route, onNavigate, refreshSession, 
   const [busy, setBusy] = useState<string | null>(null)
   const action = useRef<string | null>(null)
   const [query, setQuery] = useState('')
-  const narrow = useNarrow(), [collapsed, setCollapsed] = useState(false), [mobileOpen, setMobileOpen] = useState(false)
-  const isCollapsed = narrow ? false : collapsed
-  const sideVisible = !narrow || mobileOpen
+  const narrow = useNarrow(), [collapsed, setCollapsed] = useState(true), [mobileOpen, setMobileOpen] = useState(false)
+  const isCollapsed = narrow ? !mobileOpen : collapsed
   const toggle = useRef<HTMLButtonElement>(null)
+  const sidebar = useRef<HTMLElement>(null)
+  const searchInput = useRef<HTMLInputElement>(null)
+  const pendingSearchFocus = useRef(false)
   const content = useRef<HTMLElement>(null)
   const previousRoute = useRef(route)
+  const [focusRevision, setFocusRevision] = useState(0)
+  const previousFocusRevision = useRef(0)
 
   const reload = useCallback(() => { setCatalog({ kind: 'loading' }); setRevision(value => value + 1) }, [])
   useEffect(() => {
     const controller = new AbortController()
     void (async () => {
-      const apps = await getApps(controller.signal)
+      const apps = await getApps(session.user.id, controller.signal)
       let history: HistoryState
       try {
-        const data = await getFrequentApps(controller.signal)
+        const data = await getFrequentApps(session.user.id, controller.signal)
         // History cannot add an application not in the current authorized catalog.
         const names = new Map(apps.map(app => [app.key, app.name]))
         history = { kind: 'ready', apps: data.filter(app => names.has(app.key)).map(app => ({ ...app, name: names.get(app.key)! })) }
       } catch (error) {
-        if (isExpired(error) || controller.signal.aborted) throw error
+        if (isExpired(error) || error instanceof PortalActorMismatchError || controller.signal.aborted) throw error
         history = { kind: 'error' }
       }
       const current = await getSession(controller.signal)
       if (controller.signal.aborted) return
       if (!samePrincipal(session, current)) { refreshSession(); return }
       setCatalog({ kind: 'ready', apps, history })
-    })().catch(error => {
+    })().catch(async error => {
       if (controller.signal.aborted) return
       setCatalog({ kind: 'error' })
       if (isExpired(error)) refreshSession()
+      else if (error instanceof PortalActorMismatchError) {
+        // Do not display another account's response or retry in a loop.
+        // If the live session changed, refresh under the new verified principal.
+        try {
+          const current = await getSession(controller.signal)
+          if (!controller.signal.aborted && !samePrincipal(session, current)) refreshSession()
+        } catch { /* The existing retry action remains available. */ }
+      }
     })
     return () => controller.abort()
   }, [revision, refreshSession, session])
@@ -210,22 +266,60 @@ export default function Dashboard({ session, route, onNavigate, refreshSession, 
     return () => { document.removeEventListener('visibilitychange', onVisibility); window.removeEventListener('pageshow', onPageShow) }
   }, [refreshSession])
   useEffect(() => {
-    if (previousRoute.current !== route) { content.current?.focus({ preventScroll: true }); window.scrollTo({ top: 0, behavior: 'instant' }); previousRoute.current = route }
-  }, [route])
+    if (previousRoute.current !== route || previousFocusRevision.current !== focusRevision) {
+      content.current?.focus({ preventScroll: true })
+      window.scrollTo({ top: 0, behavior: 'instant' })
+      previousRoute.current = route
+      previousFocusRevision.current = focusRevision
+    }
+  }, [route, focusRevision])
   useEffect(() => {
     if (!narrow) setMobileOpen(false)
   }, [narrow])
+  const toggleSidebar = useCallback(() => {
+    if (!isCollapsed) {
+      pendingSearchFocus.current = false
+      toggle.current?.focus()
+    }
+    if (narrow) { toggle.current?.focus(); setMobileOpen(value => !value) }
+    else setCollapsed(value => !value)
+  }, [isCollapsed, narrow])
+  const openSearch = useCallback(() => {
+    if (!isCollapsed) { searchInput.current?.focus(); return }
+    pendingSearchFocus.current = true
+    if (narrow) setMobileOpen(true)
+    else setCollapsed(false)
+  }, [isCollapsed, narrow])
   useEffect(() => {
-    if (!narrow || !mobileOpen) return
-    function key(event: globalThis.KeyboardEvent) { if (event.key === 'Escape') { setMobileOpen(false); toggle.current?.focus() } }
+    if (!isCollapsed && pendingSearchFocus.current) {
+      pendingSearchFocus.current = false
+      searchInput.current?.focus()
+    }
+  }, [isCollapsed])
+  useEffect(() => {
+    function key(event: globalThis.KeyboardEvent) {
+      if (event.defaultPrevented || event.repeat) return
+      if (event.ctrlKey && !event.altKey && !event.metaKey && event.shiftKey && event.key.toLowerCase() === 's') { event.preventDefault(); toggleSidebar(); return }
+      if (event.ctrlKey && !event.altKey && !event.metaKey && !event.shiftKey && event.key.toLowerCase() === 'k') { event.preventDefault(); openSearch(); return }
+      if (!narrow || !mobileOpen) return
+      if (event.key === 'Escape') { event.preventDefault(); setMobileOpen(false); toggle.current?.focus(); return }
+      if (event.key === 'Tab') {
+        const nodes = Array.from(sidebar.current?.querySelectorAll<HTMLElement>('a[href],button:not([disabled]),input:not([disabled])') ?? []).filter(el => el.tabIndex >= 0 && el.getClientRects().length > 0)
+        if (!nodes.length) return
+        const active = document.activeElement
+        if (event.shiftKey && active === nodes[0]) { event.preventDefault(); nodes[nodes.length - 1].focus() }
+        else if (!event.shiftKey && active === nodes[nodes.length - 1]) { event.preventDefault(); nodes[0].focus() }
+      }
+    }
     document.addEventListener('keydown', key)
     return () => document.removeEventListener('keydown', key)
-  }, [narrow, mobileOpen])
+  }, [narrow, mobileOpen, openSearch, toggleSidebar])
 
   function go(next: DashboardRoute, retainQuery = false) {
     if (!retainQuery) setQuery('')
     setMobileOpen(false)
     onNavigate(next)
+    setFocusRevision(value => value + 1)
   }
   async function launch(key: string) {
     if (action.current || catalog.kind !== 'ready' || !catalog.apps.some(app => app.key === key)) return
@@ -255,6 +349,7 @@ export default function Dashboard({ session, route, onNavigate, refreshSession, 
   const history = catalog.kind === 'ready' && busy !== 'logout' ? catalog.history : null
   const recent = history?.kind === 'ready' ? [...history.apps].sort((a,b) => Date.parse(b.last_visited_at) - Date.parse(a.last_visited_at) || a.key.localeCompare(b.key)) : []
   const isBusy = busy !== null
+  const launchStatus = busy && busy !== 'logout' ? `Opening ${authorized.find(app => app.key === busy)?.name ?? 'app'}…` : ''
   function historyBody(items: FrequentApp[]) {
     if (catalog.kind === 'error') return <div className="dashboard-empty" role="alert">Couldn’t load your activity. <button className="text-action" type="button" onClick={reload}>Try again</button></div>
     if (!history || catalog.kind !== 'ready') return <p className="dashboard-empty" role="status">Loading your activity…</p>
@@ -265,36 +360,43 @@ export default function Dashboard({ session, route, onNavigate, refreshSession, 
   function appBody(items: PortalApp[], searched = false) {
     if (catalog.kind === 'loading') return <p className="dashboard-empty" role="status">Loading your apps…</p>
     if (catalog.kind === 'error') return <div className="dashboard-empty" role="alert">Couldn’t load your apps. <button className="text-action" type="button" onClick={reload}>Try again</button></div>
-    if (!items.length) return <p className="dashboard-empty">{searched ? 'No matching apps.' : 'No applications assigned. Contact your organization’s administrator.'}</p>
+    if (!items.length) return <p className="dashboard-empty">{searched ? 'No matching apps.' : 'No apps are available to this account. Contact your organization’s administrator if you need access.'}</p>
     return <div className="dashboard-app-grid">{items.map(app => <AppCard key={app.key} app={app} busy={isBusy} active={busy === app.key} launch={key => void launch(key)} />)}</div>
   }
 
-  return <div className="dashboard-shell" data-collapsed={isCollapsed}>
-    <header className="dashboard-header">
+  return <div className="dashboard-shell" data-collapsed={isCollapsed} data-narrow={narrow}>
+    <a className="dashboard-skip-link" href="#dashboard-main" tabIndex={narrow && mobileOpen ? -1 : undefined} onClick={event => { event.preventDefault(); content.current?.focus(); content.current?.scrollIntoView({ block: 'start' }) }}>Skip to content</a>
+    <span className="dashboard-sr-only" role="status" aria-live="polite" aria-atomic="true">{launchStatus}</span>
+    {narrow && mobileOpen && <button className="dashboard-scrim" type="button" tabIndex={-1} aria-label="Close sidebar" onClick={() => { setMobileOpen(false); toggle.current?.focus() }} />}
+    <aside ref={sidebar} className="dashboard-sidebar" id="dashboard-sidebar" aria-label="Portal navigation" role={narrow && mobileOpen ? 'dialog' : undefined} aria-modal={narrow && mobileOpen || undefined}>
       <div className="dashboard-brand-band">
-        <button ref={toggle} className="dashboard-icon-button dashboard-sidebar-toggle" type="button" aria-label={sideVisible && !isCollapsed ? 'Collapse navigation' : 'Expand navigation'} aria-expanded={sideVisible && !isCollapsed} aria-controls="dashboard-sidebar"
-          onClick={() => narrow ? setMobileOpen(value => !value) : setCollapsed(value => !value)}><Icon name="panel" /></button>
-        <a className="dashboard-brand" href="/dashboard" tabIndex={isCollapsed ? -1 : undefined} aria-hidden={isCollapsed || undefined} onClick={event => localNavigation(event, () => go('/dashboard'))}><img src="/branding/vsph-logo.svg" alt="VSPH" width="124" height="48" /><span>{routeTitle(route)}</span></a>
+        <a className="dashboard-brand" aria-label="VSPH home" href="/dashboard" tabIndex={isCollapsed ? -1 : undefined} aria-hidden={isCollapsed || undefined} onClick={event => localNavigation(event, () => go('/dashboard'))}><img src="/branding/vsph-logo.svg" alt="VSPH" width="124" height="48" /></a>
+        <button ref={toggle} className="dashboard-icon-button dashboard-sidebar-toggle" type="button" data-rail={isCollapsed} aria-label={isCollapsed ? 'Expand sidebar' : 'Collapse sidebar'} title={`${isCollapsed ? 'Expand' : 'Collapse'} sidebar (Ctrl+Shift+S)`} aria-expanded={!isCollapsed} aria-controls="dashboard-sidebar" onClick={toggleSidebar}>
+          <Icon name={isCollapsed ? 'panelExpand' : 'panel'} className="dashboard-toggle-panel" />
+          {isCollapsed && <img className="dashboard-toggle-mark" src="/branding/vsph-mark.svg" alt="" width="20" height="20" />}
+        </button>
       </div>
-      <AppSearch query={query} setQuery={setQuery} matches={matches} catalogReady={catalog.kind === 'ready'} busy={isBusy} showAll={() => go('/apps', true)} launch={key => void launch(key)} />
-      <AccountMenu userId={session.user.id} disabled={isBusy} profile={() => go('/profile')} logout={() => void logout()} />
-    </header>
-    <aside className="dashboard-sidebar" id="dashboard-sidebar" aria-label="Portal navigation" hidden={!sideVisible}>
+      <div className="dashboard-search-slot">
+        {isCollapsed
+          ? <button className="dashboard-icon-button dashboard-rail-search" type="button" title="Search apps (Ctrl+K)" aria-label="Search apps" disabled={isBusy} onClick={openSearch}><Icon name="search" /></button>
+          : <AppSearch query={query} setQuery={setQuery} matches={matches} catalogKind={catalog.kind} busy={isBusy} showAll={() => go('/apps', true)} launch={key => void launch(key)} field={searchInput} retry={reload} />}
+      </div>
       <nav className="dashboard-nav-scroll" aria-label="Main navigation">
-        <ul className="dashboard-nav-group">{navigation.map(item => <li key={item.route}><a href={item.route} className="dashboard-nav-row" aria-current={route === item.route ? 'page' : undefined} aria-label={item.name} title={isCollapsed ? item.name : undefined} onClick={event => localNavigation(event, () => go(item.route))}><Icon name={item.icon} /><span className="dashboard-nav-label">{item.name}</span></a></li>)}</ul>
+        <div className="dashboard-nav-appgroup"><p className="dashboard-nav-heading">General</p><ul className="dashboard-nav-group">{navigation.map(item => <li key={item.route}><a href={item.route} className="dashboard-nav-row" aria-current={route === item.route ? 'page' : undefined} aria-label={item.name} title={isCollapsed ? item.name : undefined} onClick={event => localNavigation(event, () => go(item.route))}><Icon name={item.icon} /><span className="dashboard-nav-label">{item.name}</span></a></li>)}</ul></div>
         {authorized.length > 0 && <div className="dashboard-nav-appgroup"><p className="dashboard-nav-heading">Applications</p><ul className="dashboard-nav-group">{authorized.map(app => <li key={app.key}>
           <button type="button" className="dashboard-nav-row dashboard-nav-app" disabled={isBusy} aria-label={`Open ${app.name}`} title={isCollapsed ? app.name : undefined} onClick={() => void launch(app.key)}><AppMark app={app} /><span className="dashboard-nav-label">{app.name}</span><Icon name="chevron" className="dashboard-nav-trailing" /></button>
         </li>)}</ul></div>}
       </nav>
+      <footer className="dashboard-sidebar-footer"><AccountMenu userId={session.user.id} disabled={isBusy} profile={() => go('/profile')} logout={() => void logout()} /></footer>
     </aside>
-    <main className="dashboard-content" ref={content} tabIndex={-1}>
+    <main id="dashboard-main" className="dashboard-content" ref={content} tabIndex={-1} inert={narrow && mobileOpen}>
       {notice && <p className="dashboard-notice" role="alert">{notice}</p>}
       {busy === 'logout' && <p role="status">Logging out…</p>}
       {busy !== 'logout' && (route === '/dashboard' ? <>
         <Welcome go={() => go('/apps')} />
         <section className="dashboard-section" aria-label="Your apps"><SectionHeader title="Your apps"><a className="dashboard-show-all" href="/apps" onClick={event => localNavigation(event, () => go('/apps'))}>Show all <span className="dashboard-show-all-icon"><Icon name="chevron" /></span></a></SectionHeader>{appBody(authorized)}</section>
         <section className="dashboard-section" aria-label="Frequently visited"><SectionHeader title="Frequently visited" />{historyBody(history?.kind === 'ready' ? history.apps : [])}</section>
-      </> : route === '/apps' ? <section className="dashboard-page" aria-labelledby="all-apps-heading"><h1 id="all-apps-heading">All apps</h1><p className="dashboard-page-description">{query.trim() ? `Results for “${query.trim()}”` : 'Applications you can access.'}</p>{appBody(matches, Boolean(query.trim()))}</section> : route === '/recent' ? <section className="dashboard-page" aria-labelledby="recent-heading"><h1 id="recent-heading">Recent</h1><p className="dashboard-page-description">Apps you have opened through this portal, most recent first.</p>{historyBody(recent)}</section> : <Profile session={session} />)}
+      </> : route === '/apps' ? <section className="dashboard-page" aria-labelledby="all-apps-heading"><h1 id="all-apps-heading">All apps</h1><div className="dashboard-filter-bar"><p className="dashboard-page-description">{query.trim() ? `Results for “${query.trim()}”` : 'Each app has its own sign-in.'}</p>{query.trim() && <button type="button" className="text-action" onClick={() => { setQuery(''); setFocusRevision(value => value + 1) }}>Clear search</button>}</div>{appBody(matches, Boolean(query.trim()))}</section> : route === '/recent' ? <section className="dashboard-page" aria-labelledby="recent-heading"><h1 id="recent-heading">Recent</h1><p className="dashboard-page-description">Apps you have opened through this portal, most recent first.</p>{historyBody(recent)}</section> : route === '/settings' ? <Settings /> : <Profile session={session} />)}
     </main>
   </div>
 }

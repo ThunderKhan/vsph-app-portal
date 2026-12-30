@@ -16,6 +16,10 @@ export class PortalApiError extends Error {
   }
 }
 
+export class PortalActorMismatchError extends Error {
+  constructor() { super('Application actor does not match the verified session') }
+}
+
 function record(value: unknown): value is Record<string, unknown> {
   return typeof value === 'object' && value !== null && !Array.isArray(value)
 }
@@ -84,10 +88,11 @@ export async function signOut(token: string): Promise<void> {
   if (response.status !== 204) throw new Error('Unconfirmed sign-out')
 }
 
-export async function getApps(signal?: AbortSignal): Promise<PortalApp[]> {
+export async function getApps(expectedUserId: number, signal?: AbortSignal): Promise<PortalApp[]> {
   const response = await request('/portal-api/apps', { signal })
   const value: unknown = await response.json()
-  if (!record(value) || !Array.isArray(value.apps)) throw new Error('Invalid application response')
+  if (!record(value) || typeof value.user_id !== 'number' || !Number.isSafeInteger(value.user_id) || value.user_id < 1 || value.user_id !== expectedUserId) throw new PortalActorMismatchError()
+  if (!Array.isArray(value.apps)) throw new Error('Invalid application response')
   const result: PortalApp[] = []
   const keys = new Set<string>()
   for (const app of value.apps) {
@@ -99,10 +104,11 @@ export async function getApps(signal?: AbortSignal): Promise<PortalApp[]> {
   return result
 }
 
-export async function getFrequentApps(signal?: AbortSignal): Promise<FrequentApp[]> {
+export async function getFrequentApps(expectedUserId: number, signal?: AbortSignal): Promise<FrequentApp[]> {
   const response = await request('/portal-api/apps/frequent', { signal })
   const value: unknown = await response.json()
-  if (!record(value) || !Array.isArray(value.apps)) throw new Error('Invalid application history response')
+  if (!record(value) || typeof value.user_id !== 'number' || !Number.isSafeInteger(value.user_id) || value.user_id < 1 || value.user_id !== expectedUserId) throw new PortalActorMismatchError()
+  if (!Array.isArray(value.apps)) throw new Error('Invalid application history response')
   const keys = new Set<string>()
   const result: FrequentApp[] = []
   for (const app of value.apps) {

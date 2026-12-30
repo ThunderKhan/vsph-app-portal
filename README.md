@@ -14,7 +14,7 @@ npm ci
 npm run dev
 ```
 
-Open **http://localhost:5173/login**. The root and /login/ redirect to the canonical sign-in; the authenticated /dashboard is the canonical home, /apps lists all applications the server authorizes, /recent shows current authorized launch history, and /profile shows the current portal identity. Vite proxies /portal-api to the backend on loopback port 8000. No production ingress is configured by this branch.
+Open **http://localhost:5173/login**. The root and /login/ redirect to the canonical sign-in; the authenticated /dashboard is the canonical home, /apps lists all applications the server authorizes, /recent shows current authorized launch history, and /profile shows the current portal identity, and /settings has a minimal keyboard-shortcut reference. Sidebar defaults collapsed, Ctrl+K expands/focuses catalog search, Ctrl+Shift+S toggles where browser dispatches it; footer avatar menu Profile/Logout only. Vite proxies /portal-api to the backend on loopback port 8000. No production ingress is configured by this branch.
 
 ```powershell
 npm run typecheck

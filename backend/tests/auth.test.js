@@ -69,7 +69,12 @@ class Browser {
     if(this.csrf===null)await this.request(state);
     return this.request(login,{method:"POST",body:{email:users[role]?.email||role,password,remember_me:remember,...extra}});
   }
-  async list(){return (await this.request(apps)).data.apps.map(app=>app.key);}
+  async list(){
+    const response=await this.request(apps);
+    assert.equal(response.status,200);
+    assert.ok(Number.isSafeInteger(response.data.user_id)&&response.data.user_id>0);
+    return response.data.apps.map(app=>app.key);
+  }
 }
 before(async()=>{
   config={...serverConfig(baseEnv),ipLimit:60,identifierLimit:10};
@@ -284,6 +289,7 @@ async function visits(browser) {
   const r=await browser.request(frequent);
   assert.equal(r.status,200);
   assert.match(r.headers.get("Cache-Control"),/no-store/);
+  assert.ok(Number.isSafeInteger(r.data.user_id)&&r.data.user_id>0);
   for(const app of r.data.apps){
     assert.deepEqual(Object.keys(app).sort(),["key","last_visited_at","name","visit_count"]);
     assert.ok(Number.isInteger(app.visit_count)&&app.visit_count>=1);
@@ -408,4 +414,52 @@ test("concurrent authorization increments cannot lose or duplicate an accepted l
   // A subsequent request remains available after any transient conflict.
   assert.equal((await opened(b,"crm")).status,200);
   assert.deepEqual(await visits(b),[["crm",accepted.length+1]]);
+});
+
+
+test("dashboard envelopes bind both app and visit data to the live actor across A to B to A cookie switches",async()=>{
+  const b=new Browser();
+  await b.request(state);
+  for(const path of [apps,frequent]){
+    const denied=await b.request(path);
+    assert.equal(denied.status,401);
+    assert.deepEqual(denied.data,{code:"authentication_required"});
+  }
+  // Both principals can open the same app but have distinct history.
+  for(const u of [users.user,users.admin])
+    await db.grant.create({data:{userId:u.id,appKey:"lms"}});
+  assert.equal((await b.signIn("user")).status,200);
+  assert.equal((await opened(b,"lms")).status,200);
+  const aCatalog=(await b.request(apps)).data;
+  const aHistory=(await b.request(frequent)).data;
+  const aCsrf=b.csrf;
+  assert.deepEqual(aCatalog,{user_id:users.user.id,apps:[{key:"lms",name:"VSPH LMS"}]});
+  assert.equal(aHistory.user_id,users.user.id);
+  assert.equal(aHistory.apps[0].visit_count,1);
+
+  assert.equal((await b.signIn("admin")).status,200);
+  assert.equal((await opened(b,"lms",{csrf:aCsrf})).status,403);
+  assert.equal((await opened(b,"lms")).status,200);
+  assert.equal((await opened(b,"lms")).status,200);
+  const bCatalog=(await b.request(apps)).data;
+  const bHistory=(await b.request(frequent+"?user_id="+users.user.id)).data;
+  assert.deepEqual(bCatalog,{user_id:users.admin.id,apps:aCatalog.apps});
+  assert.equal(bHistory.user_id,users.admin.id); // Client query cannot choose actor.
+  assert.equal(bHistory.apps[0].visit_count,2);
+
+  assert.equal((await b.signIn("user")).status,200);
+  const final=(await b.request(state)).data;
+  assert.equal(final.user.id,aCatalog.user_id);
+  // A client rechecking only final session would miss the intervening B fetch.
+  // Explicit response IDs make the mixed pair unambiguously rejectable.
+  assert.notEqual(bHistory.user_id,final.user.id);
+  assert.equal((await b.request(frequent)).data.user_id,final.user.id);
+  assert.equal((await b.request(frequent)).data.apps[0].visit_count,1);
+
+  // The binding remains correct with an empty list or same-account role changes.
+  await db.grant.deleteMany({where:{userId:users.user.id,appKey:"lms"}});
+  await db.user.update({where:{id:users.user.id},data:{role:"admin"}});
+  assert.deepEqual((await b.request(apps)).data,{user_id:users.user.id,apps:[]});
+  assert.deepEqual((await b.request(frequent)).data,{user_id:users.user.id,apps:[]});
+  assert.equal((await opened(b,"lms")).status,404);
 });

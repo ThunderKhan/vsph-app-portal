@@ -117,21 +117,23 @@ export function createApp(db, config = serverConfig()) {
     res.clearCookie(config.csrfName,options);
     return res.status(204).end();
   });
+  // Bind every dashboard data response to the verified actor in the same
+  // serializable transaction as the live authorization query. The client can
+  // reject mixed-actor responses even if cookies change A -> B -> A in between.
+  const accessTransaction = {isolationLevel:"Serializable",maxWait:5000,timeout:8000};
   app.get(path+"apps",async(req,res)=>{
-    const user=await principal(req,res);
-    if (!user) return error(res,401,"authentication_required");
-    return res.json({apps:await allowedApplications(db,user)});
-  });
-  // History reflects accepted portal opens only. Re-check authorization within
-  // the same short serializable transaction as the query or increment so concurrent
-  // account/grant and application changes have a well-defined ordering.
-  const visitTransaction = {isolationLevel:"Serializable",maxWait:5000,timeout:8000};
-  app.get(path+"apps/frequent",async(req,res)=>{
-    const apps=await db.$transaction(async tx=>{
+    const result=await db.$transaction(async tx=>{
       const user=await principal(req,res,tx);
-      return user ? await frequentApplications(tx,user) : null;
-    },visitTransaction);
-    return apps===null ? error(res,401,"authentication_required") : res.json({apps});
+      return user ? {user_id:user.id,apps:await allowedApplications(tx,user)} : null;
+    },accessTransaction);
+    return result===null ? error(res,401,"authentication_required") : res.json(result);
+  });
+  app.get(path+"apps/frequent",async(req,res)=>{
+    const result=await db.$transaction(async tx=>{
+      const user=await principal(req,res,tx);
+      return user ? {user_id:user.id,apps:await frequentApplications(tx,user)} : null;
+    },accessTransaction);
+    return result===null ? error(res,401,"authentication_required") : res.json(result);
   });
   app.get(path+"apps/:key/launch",async(req,res)=>{
     const user=await principal(req,res);
@@ -150,7 +152,7 @@ export function createApp(db, config = serverConfig()) {
       if (!user) return {status:401};
       const url=await recordAuthorizedLaunch(tx,user,req.params.key);
       return url ? {status:200,url} : {status:404};
-    },visitTransaction);
+    },accessTransaction);
     if (result.status===401) return error(res,401,"authentication_required");
     if (result.status===404) return error(res,404,"not_found");
     return res.json({url:result.url});

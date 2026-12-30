@@ -5,7 +5,7 @@ Frontend React + Vite + TypeScript, existing design and local lockfile preserved
 - Trust belongs to portal server, not browser. Server-side token identifiers and secure scoped session cookies; password hashing, CSRF, rate limiting, session lifecycle. Do not share product credentials or bypass separate auth.
 - Authorize with current account/role, active registered app and explicit per-user grant (superadmin all; reserved admin no implicit power). List and launch share policy. Launch destinations fixed and allowlisted.
 - Boundary DTOs never expose password hashes/session tokens/internal role assignment inputs. Generic login failure, protected requests denied; exception handling fails closed.
-- Authenticated /dashboard, /apps and /profile; existing GET authorized listing preserved. New POST launch uses strict Origin/CSRF and atomic per-account/app aggregate; GET launch stays read-only. Frequent list rechecks current grants, sorts count/recency/key and excludes zero history. See [dashboard contract](09_DASHBOARD_CONTRACT.md).
+- Authenticated /dashboard, /apps, /recent, /profile and /settings; existing GET authorized listing preserved. New POST launch uses strict Origin/CSRF and atomic per-account/app aggregate; GET launch stays read-only. Frequent list rechecks current grants, sorts count/recency/key and excludes zero history. See [dashboard contract](09_DASHBOARD_CONTRACT.md).
 - Follow agreed HTTP endpoints/DTOs in the contract; record exact implemented schema/config and tested commands including negative cases. See [contract](08_AUTH_ACCESS_CONTRACT.md), [data](10_DATA.md), [security](12_SECURITY.md), [evaluation](11_EVALUATION.md).
 
 No deployment or production permissions change under this development scope.
