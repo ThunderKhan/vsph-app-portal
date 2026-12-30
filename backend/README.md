@@ -2,6 +2,12 @@
 
 The backend follows the official CRM runtime: Node.js ES modules, Express 5.2.1, Prisma 7.10.1, MariaDB adapter 7.10.1 and MySQL-compatible SQL. The portal uses the same stack with newer security-patched Prisma releases rather than CRM’s 7.8.0 pin. Targeted same-major overrides pin effect 3.22.6 and mysql2 3.27.0 in the Prisma CLI dependency tree. The portal is a separate service and database. It never imports CRM or LMS backend code or reuses their sessions or credentials.
 
+## One-command local Compose startup
+
+See the repository root README for the Compose command and its ignored root environment file. The migration/provision step uses explicit `PORTAL_MODE=compose` and only the dedicated private DB service `db:3306/vsph_portal_local` and account `portal_local`; only the loopback frontend is published. The backend listener is accessible to the frontend inside the private Compose bridge. Manual local mode still requires a loopback database; production still requires strict verified TLS and is never eligible for bootstrap.
+
+After migrations, `node scripts/bootstrap-local.js` creates the initial local superadmin **only when the portal user table is empty**. It uses `PORTAL_BOOTSTRAP_EMAIL` (default `owner@example.test`) and the required strong private `PORTAL_BOOTSTRAP_PASSWORD` from the ignored root Compose environment; no default password. Use those values to sign in locally. On every later start, any existing account causes bootstrap to skip: the database, passwords, names, roles, active status, grants, sessions and history stay intact, even if the bootstrap environment values changed. Manage existing accounts normally rather than editing bootstrap values to reset a password. Do not run this local provisioner in production.
+
 ## Run locally (Windows PowerShell)
 
 Install Node.js 24 LTS and a local MySQL-compatible database (MariaDB or MySQL). In your local DB tool, create a new database named `vsph_portal_local` and a separate database account with permissions limited to that database. Do not use the CRM database or its account.

@@ -222,7 +222,7 @@ async function start() {
     await db.organizationMembership.count();
     await db.organizationApplication.count();
     await db.organizationGrant.count();
-    const server=createApp(db,config).listen(config.port,config.local?"127.0.0.1":"0.0.0.0",
+    const server=createApp(db,config).listen(config.port,config.bindHost,
       ()=>console.log(`Portal API listening on port ${config.port}.`));
     server.on("error",async()=>{console.error("Portal listener unavailable."); await db.$disconnect(); process.exit(1);});
     for(const signal of ["SIGTERM","SIGINT"])

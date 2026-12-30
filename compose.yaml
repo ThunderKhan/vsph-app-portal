@@ -1,0 +1,91 @@
+name: vsph-app-portal-local
+
+x-portal-database: &portal-database
+  PORTAL_MODE: compose
+  PORTAL_PORT: "8000"
+  PORTAL_DATABASE_URL: "mysql://portal_local:${PORTAL_DB_PASSWORD:?Run scripts/init-local.ps1 first}@db:3306/vsph_portal_local"
+  PORTAL_SECRET_KEY: "${PORTAL_SECRET_KEY:?Run scripts/init-local.ps1 first}"
+
+services:
+  db:
+    image: mariadb:11.8
+    restart: unless-stopped
+    environment:
+      MARIADB_DATABASE: vsph_portal_local
+      MARIADB_USER: portal_local
+      MARIADB_PASSWORD: "${PORTAL_DB_PASSWORD:?Run scripts/init-local.ps1 first}"
+      MARIADB_ROOT_PASSWORD: "${PORTAL_DB_ROOT_PASSWORD:?Run scripts/init-local.ps1 first}"
+    volumes:
+      - portal-data:/var/lib/mysql
+    networks:
+      - database
+    healthcheck:
+      test: ["CMD", "healthcheck.sh", "--connect", "--innodb_initialized"]
+      interval: 4s
+      timeout: 3s
+      start_period: 30s
+      retries: 30
+
+  provision:
+    build:
+      context: ./backend
+    image: vsph-app-portal-backend:local
+    restart: "no"
+    environment:
+      <<: *portal-database
+      PORTAL_BOOTSTRAP_EMAIL: "${PORTAL_BOOTSTRAP_EMAIL:-owner@example.test}"
+      PORTAL_BOOTSTRAP_PASSWORD: "${PORTAL_BOOTSTRAP_PASSWORD:?Run scripts/init-local.ps1 first}"
+    command: ["sh", "-ec", "npm run migrate && node scripts/bootstrap-local.js"]
+    depends_on:
+      db:
+        condition: service_healthy
+    networks:
+      - database
+
+  backend:
+    build:
+      context: ./backend
+    image: vsph-app-portal-backend:local
+    restart: unless-stopped
+    environment:
+      <<: *portal-database
+    depends_on:
+      db:
+        condition: service_healthy
+      provision:
+        condition: service_completed_successfully
+    networks:
+      - database
+      - application
+    healthcheck:
+      test: ["CMD", "node", "-e", "require('node:http').get({host:'127.0.0.1',port:8000,path:'/portal-api/session',headers:{Host:'localhost:5173'}},r=>{r.resume();if(r.statusCode!==200)process.exitCode=1}).on('error',()=>process.exitCode=1)"]
+      interval: 5s
+      timeout: 5s
+      start_period: 20s
+      retries: 20
+
+  frontend:
+    build:
+      context: ./frontend
+    restart: unless-stopped
+    ports:
+      - "127.0.0.1:5173:8080"
+    depends_on:
+      backend:
+        condition: service_healthy
+        restart: true
+    networks:
+      - application
+    healthcheck:
+      test: ["CMD", "wget", "-qO", "/dev/null", "http://127.0.0.1:8080/healthz"]
+      interval: 5s
+      timeout: 3s
+      retries: 12
+
+networks:
+  database:
+    internal: true
+  application:
+
+volumes:
+  portal-data:

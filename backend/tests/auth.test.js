@@ -812,3 +812,120 @@ test("concurrent organization membership revoke and scoped grant cannot leave or
   assert.equal((await mutate(first,direct,"DELETE")).status,204);
   assert.deepEqual(await member.list(),[]);
 });
+
+test("explicit local Compose mode restricts database service, bind, browser origins and production TLS policy",async()=>{
+  const url="mysql://portal_local:synthetic-db-secret@db:3306/vsph_portal_local";
+  const env={...baseEnv,PORTAL_MODE:"compose",PORTAL_DATABASE_URL:url,PORTAL_PORT:"8000"};
+  const dbConfig=databaseConfig(env);
+  assert.equal(dbConfig.options.host,"db");
+  assert.equal(dbConfig.options.port,3306);
+  assert.equal(dbConfig.options.database,"vsph_portal_local");
+  assert.equal(dbConfig.options.user,"portal_local");
+  assert.equal(dbConfig.options.ssl,undefined); // private, explicit local Compose network.
+  for(const bad of [
+    url.replace("@db:", "@external.example.invalid:"),
+    url.replace("@db:", "@127.0.0.1:"),
+    url.replace(":3306/",":3307/"),
+    url.replace("vsph_portal_local","vsph_portal_production"),
+    url.replace("portal_local:","root:"),
+    url+"?sslaccept=accept_invalid_certs",
+    url+"#fragment",
+  ])assert.throws(()=>databaseConfig({...env,PORTAL_DATABASE_URL:bad}));
+  assert.throws(()=>databaseConfig({...env,PORTAL_MODE:"local"}));
+  assert.throws(()=>databaseConfig({...env,PORTAL_MODE:"production"}));
+  assert.throws(()=>serverConfig({...env,PORTAL_PORT:"8001"}));
+  const compose=serverConfig(env);
+  assert.equal(compose.compose,true);assert.equal(compose.local,true);
+  assert.equal(compose.bindHost,"0.0.0.0");
+  assert.deepEqual([...compose.hosts].sort(),["127.0.0.1:5173","localhost:5173"]);
+  assert.deepEqual([...compose.origins].sort(),["http://127.0.0.1:5173","http://localhost:5173"]);
+  assert.equal(serverConfig(baseEnv).bindHost,"127.0.0.1");
+  const prod=serverConfig({...baseEnv,PORTAL_MODE:"production",PORTAL_PUBLIC_ORIGIN:"https://portal.example.invalid",PORTAL_TRUST_PROXY_IP:"127.0.0.1"});
+  assert.equal(prod.local,false);assert.equal(prod.compose,false);
+  assert.equal(prod.sessionName,"__Secure-vsph-portal-session");
+  const proxy=createApp(db,compose).listen(0,"127.0.0.1");
+  await new Promise(resolve=>proxy.once("listening",resolve));
+  try{
+    const url="http://127.0.0.1:"+proxy.address().port+state;
+    const status=host=>new Promise((resolve,reject)=>{
+      const req=nativeRequest(url,{headers:{Host:host}},res=>{res.resume();res.on("end",()=>resolve(res.statusCode));});
+      req.on("error",reject);req.end();
+    });
+    assert.equal(await status("localhost:5173"),200); // private container health probe.
+    assert.equal(await status("127.0.0.1:5173"),200);
+    assert.equal(await status("backend:8000"),403);
+  }finally{await new Promise(resolve=>proxy.close(resolve));}
+});
+
+test("local owner bootstrap is create-on-empty only, rejects production and weak config, preserves existing data",async()=>{
+  // This DB is the same guarded, disposable test DB as the rest of the suite.
+  const run=promisify(execFile);
+  const initial=randomBytes(24).toString("hex"),replacement=randomBytes(24).toString("hex");
+  const bootstrapEnv={...baseEnv,PORTAL_DATABASE_URL:testUrl,PORTAL_BOOTSTRAP_PASSWORD:initial};
+  delete bootstrapEnv.PORTAL_BOOTSTRAP_EMAIL;
+  const boot=extra=>run(process.execPath,["scripts/bootstrap-local.js"],{
+    env:{...bootstrapEnv,...extra},timeout:45000
+  });
+  await db.user.deleteMany();
+  for(const extra of [
+    {PORTAL_MODE:"production"},
+    {PORTAL_MODE:"compose"}, // loopback test URL is not Compose's dedicated DB service
+    {PORTAL_BOOTSTRAP_PASSWORD:""},
+    {PORTAL_BOOTSTRAP_PASSWORD:"too-short"},
+    {PORTAL_BOOTSTRAP_EMAIL:"bad\u202E@example.test"},
+  ])await assert.rejects(()=>boot(extra),err=>!err.stdout.includes(initial)&&!err.stderr.includes(initial));
+  assert.equal(await db.user.count(),0);
+  const first=await boot({});
+  assert.match(first.stdout,/Created initial local portal superadmin/);
+  assert.ok(!first.stdout.includes(initial)&&!first.stderr.includes(initial));
+  const owner=await db.user.findUniqueOrThrow({where:{email:"owner@example.test"}});
+  assert.equal(owner.role,"superadmin");assert.equal(owner.active,true);
+  assert.equal(owner.mustChangePassword,false);
+  assert.equal(owner.displayName,null);
+  assert.ok(await verifyPassword(initial,owner.passwordHash),"Initial password stored as a hash");
+  await db.grant.create({data:{userId:owner.id,appKey:"lms"}});
+  await db.appVisit.create({data:{userId:owner.id,appKey:"lms",visitCount:2,lastVisitedAt:new Date()}});
+  const browser=new Browser();
+  const signed=await browser.signIn(owner.email,false,{password:initial});
+  assert.equal(signed.status,200);
+  assert.equal(signed.data.user.role,"superadmin");
+  assert.equal(signed.data.user.must_change_password,false);
+
+  const repeat=await boot({PORTAL_BOOTSTRAP_PASSWORD:replacement});
+  assert.match(repeat.stdout,/bootstrap skipped/);
+  assert.ok(!repeat.stdout.includes(replacement)&&!repeat.stderr.includes(replacement));
+  const after=await db.user.findUniqueOrThrow({where:{id:owner.id}});
+  assert.ok(after.passwordHash===owner.passwordHash&&await verifyPassword(initial,after.passwordHash));
+  assert.equal(after.sessionVersion,owner.sessionVersion);
+  assert.equal(await db.grant.count({where:{userId:owner.id}}),1);
+  assert.equal((await db.appVisit.findFirstOrThrow({where:{userId:owner.id}})).visitCount,2);
+  assert.equal(await db.session.count({where:{userId:owner.id}}),1);
+  assert.equal((await browser.request(state)).data.authenticated,true);
+
+  // Non-empty DB may have only a disabled/demoted older account. Startup must
+  // never promote it, re-enable it, change its password, or add another admin.
+  await db.user.update({where:{id:owner.id},data:{role:"user",active:false}});
+  assert.match((await boot({PORTAL_BOOTSTRAP_PASSWORD:replacement})).stdout,/bootstrap skipped/);
+  assert.match((await boot({PORTAL_BOOTSTRAP_EMAIL:"new-owner@example.test",PORTAL_BOOTSTRAP_PASSWORD:replacement})).stdout,/bootstrap skipped/);
+  const retained=await db.user.findUniqueOrThrow({where:{id:owner.id}});
+  assert.equal(retained.role,"user");assert.equal(retained.active,false);
+  assert.ok(retained.passwordHash===owner.passwordHash);
+  assert.equal(await db.user.count(),1);
+});
+
+test("concurrent local first-start bootstrap cannot create more than one privileged account",async()=>{
+  const run=promisify(execFile);
+  const secrets=[randomBytes(24).toString("hex"),randomBytes(24).toString("hex")];
+  const addresses=["seed-one@example.test","seed-two@example.test"];
+  await db.user.deleteMany();
+  const results=await Promise.all(addresses.map((address,i)=>run(process.execPath,["scripts/bootstrap-local.js"],{
+    env:{...baseEnv,PORTAL_DATABASE_URL:testUrl,PORTAL_BOOTSTRAP_EMAIL:address,PORTAL_BOOTSTRAP_PASSWORD:secrets[i]},
+    timeout:45000
+  })));
+  assert.equal(results.filter(x=>x.stdout.includes("Created initial local portal superadmin")).length,1);
+  assert.equal(results.filter(x=>x.stdout.includes("bootstrap skipped")).length,1);
+  assert.ok(results.every(x=>secrets.every(s=>!x.stdout.includes(s)&&!x.stderr.includes(s))));
+  const [created]=await db.user.findMany();
+  assert.equal(await db.user.count(),1);assert.equal(created.role,"superadmin");
+  assert.ok(await verifyPassword(secrets[addresses.indexOf(created.email)],created.passwordHash));
+});

@@ -2,6 +2,22 @@
 
 A standalone VSPH-branded application portal: one sign-in, server-checked access to assigned applications, and a permission-aware launcher. Its frontend preserves the reviewed VSPH Leads design system and local brand assets. The backend follows the CRM stack (Node.js/Express, Prisma and MySQL-compatible persistence), with a separate portal database.
 
+## Local Docker Compose (recommended)
+
+For a new local installation, initialize the private root environment once in PowerShell:
+
+```powershell
+powershell -NoProfile -ExecutionPolicy Bypass -File .\scripts\init-local.ps1 -Email owner@example.test
+```
+
+Choose the superadmin password at the hidden prompts. Then, from the repository root:
+
+```powershell
+docker compose up --build -d
+```
+
+Open [http://localhost:5173/login](http://localhost:5173/login). Future starts require only the Compose command; the named volume and original accounts persist. The previous manually started database remains untouched. See [local Compose setup, troubleshooting and optional safe import](docs/16_LOCAL_COMPOSE.md). No CRM or LMS services are deployed by this local portal.
+
 ## Run locally
 
 Set up an isolated local MySQL-compatible portal database and start the backend using the [backend setup guide](backend/README.md). Create a portal account using the operator command; there is no default account or password.

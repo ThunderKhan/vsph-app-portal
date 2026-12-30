@@ -37,6 +37,10 @@ npm start
 
 In the frontend terminal: `npm ci`, `npm run dev`. Sign in with your existing superadmin credentials and open Administration. Existing accounts are not forced into the first-password-change state by migration. Test new accounts with synthetic details. A newly created portal user receives a generated temporary password in the successful UI result; share intentionally and securely, no automatic email. Do not record the secret in screenshots, logs or reports. See [management contract](15_MANAGEMENT_CONTRACT.md).
 
+## Local Docker Compose
+
+See the [one-command local Compose guide](16_LOCAL_COMPOSE.md) for first-time ignored root `.env` initialization, actual root `docker compose up --build -d`, private networking and volume-preserving restart/import. It is an alternative to the manual steps above; do not delete or replace an existing manual DB to adopt it.
+
 ## Actual verification prerequisites
 
 Create dedicated disposable loopback DB named vsph_portal_test_* and scoped credential. Set PORTAL_DATABASE_URL and PORTAL_TEST_DATABASE_URL to same disposable URL, PORTAL_MODE=local, secret as above. From backend/ run npm run build, npm run migrate, npm test. Never point tests at normal/production databases. Browser acceptance uses same disposable DB, privately generated PORTAL_TEST_PASSWORD at least 15 characters, node tests/browser-fixtures.js, then backend and frontend browser runner; follow implementation README. Verify grant scenarios, denial/revocation/logout, sessions, CSRF, UI states, no cross-product credentials.
