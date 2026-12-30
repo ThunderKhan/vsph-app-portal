@@ -10,3 +10,5 @@
 - **Superadmin:** portal access to all currently active registered apps; not product superadmin access.
 - **Admin:** reserved portal role, only explicit app grants, no implicit privileged powers.
 - **User:** only explicit active app grants, including no grants.
+- **Frequently visited:** per-account portal launch acceptance aggregate, not target product sign-in or product activity.
+- **Dashboard:** canonical authenticated /dashboard home; /apps all allowed applications.

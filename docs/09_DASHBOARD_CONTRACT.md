@@ -1,0 +1,34 @@
+# Authenticated dashboard — scope and contract
+
+**Baseline:** Official company VSPH portal main revision 61bed0c06519dced86b1fe5f63203957dade6a52. Existing login, role, session, operator and independent product auth are preserved. This is an owner-directed follow-up, not a deployment. Review the supplied Atlassian Home screenshot for layout and hierarchy only; VSPH assets, design system and actual app capabilities govern content.
+
+## UI and routes
+
+- /login remains shared canonical signed-out screen. Successful authentication takes every role to /dashboard. Root and canonical aliases redirect appropriately; signed-out direct requests to protected paths return to /login. Expired/revoked sessions fail closed and return to sign-in. Unknown route handling remains safe; no arbitrary return-to redirect.
+- /dashboard: fixed-height compact top header, collapsible left navigation and content canvas; strong original VSPH greeting banner, date/greeting based on available real identity/time. Your apps card row/grid with Show all link to /apps. Frequently visited is an actual per-account application-launch summary, not invented project or record activity. Preserve screenshot's whitespace, hierarchy, card geometry and thin separators while using VSPH tokens, logos and original banner design.
+- /recent: actual authorized launch history from same filtered summary data, sorted last opened descending (stable key tie-break). No external product activity.
+- /apps: all current permitted active portal applications with distinct VSPH/CRM/LMS app marks. Both sidebar and cards derive from the same current allowed response; do not advertise disabled or unauthorized apps. Superadmin sees all active registered apps; admin/reserved and normal user explicit grants only. Valid zero grants show administrator-contact guidance, not invented app cards.
+- Account avatar uses a locally rendered, licensed non-initials visual (Boring Avatars MIT, deterministic account-ID seed; never email, no external avatar fetch or fake photo), and opens exactly Profile and Logout. Beam component and utility logic adapted from Boring Avatars commit [d0ff2582a8921b643a89de4a4912be28938a828b](https://github.com/boringdesigners/boring-avatars/tree/d0ff2582a8921b643a89de4a4912be28938a828b); the exact MIT notice is bundled at `frontend/public/licenses/boring-avatars.txt`. No added runtime npm dependency. Profile is authenticated and displays only current session identity (email/role; no invented name/photo, organizations or profile-edit success). Logout is existing real server revocation. Settings and Help controls/pages are out of scope.
+- No What’s next, organization switcher/membership, notifications, chat, create/project/status updates, fake counts, invented app usage, customer research or unrelated source widgets. Header search is authorized catalog only: match current allowed app names, Enter opens filtered /apps; never search product/customer records or reveal ungranted apps. Do not copy Atlassian marks or illustration.
+- Collapsible desktop sidebar and compact mobile drawer; apply Apple Design and Sidebar Polish guidance for consistent restrained continuous-corner treatment and purposeful microinteractions with reduced-motion fallback. Maintain focus, keyboard, touch targets, no horizontal overflow or overlay traps. Show all and app launches are actual actions; real loading, failure/retry, and no-history states are distinct.
+
+## Server capability: frequent launches
+
+Each accepted portal launch increments a per-account/per-app summary. This is evidence of portal launch authorization/navigation, not confirmation that the user signed into or used CRM or LMS. Never query product databases or collect downstream visits, projects, browsing URLs, token/session details, organizations, or global cross-user history.
+
+| Method | Inputs | Success |
+| --- | --- | --- |
+| GET /portal-api/apps | Existing authorized session | Existing alphabetical permitted active app list unchanged |
+| GET /portal-api/apps/frequent | Existing authorized session | 200 {apps:[{key:string,name:string,visit_count:number,last_visited_at:ISO timestamp}]}; only visited, currently permitted and enabled; count descending, recency descending, key ascending |
+| POST /portal-api/apps/{key}/launch | Registry key, exact Origin and session-bound X-CSRFToken; no client body/history/count or destination/query | Reauthorize server-side and atomically count accepted launch, then 200 {url:fixed allowlisted product login} |
+| GET /portal-api/apps/{key}/launch | Existing authorized session, registry key | Existing read-only compatibility behavior; no visit increment |
+
+All new endpoints enforce current server session, active role/registry/grants. Anonymous 401; unknown/disabled/ungranted launch 404; unsafe mutation/CSRF rejected. No recording on denial, GET launch, passive render, reload, listing, route navigation, or synthetic preview. A recorded launch and actual target sign-in are different; existing CRM/LMS login remains independent. Keep fixed local entry path allowlist, no external URL input/credentials. Concurrent allowed launch updates must not lose counts; if persistence fails do not silently fabricate history or claim acceptance. Per-account separation includes different users on one browser: revalidate on login/logout/account change and never reuse previous account's state.
+
+## Data and verification
+
+Add portal-owned summary table portal_app_visits: account/app composite identity, foreign keys, positive visit count and last accepted timestamp. No global ranking or invented organization/tenant entity. Frequent list intersects current grant policy even when historic rows remain. Revoked/disabled apps are excluded by every server response and denied at launch; a stale open tab clears and refreshes on denial or reactivation. Regrant restores previously recorded counts from retained history. No live migrations or real accounts in this work. Use disposable MySQL-compatible schema, migrations, and synthetic accounts.
+
+Acceptance includes existing auth tests plus authorized POST count, concurrent count, deterministic sort/ties, per-account isolation, no-history/zero-grants, denied/anonymous/invalid CSRF no write, GET nonmutation, grant/app revoke hiding history, profile identity/local non-initials avatar, exact Profile/Logout dropdown, search scoped to current app catalog, /recent sorted history, successful logout, canonical routes and direct signed-out requests, mobile drawer and keyboard, Your apps/Show all, loading/failure/empty states, distinct local branding and visual inspection. Test exact revision independently and record evidence without claiming production deployment.
+
+See [TCT-005](tickets/TCT-005-authenticated-dashboard.md), [auth/access](08_AUTH_ACCESS_CONTRACT.md), [data](10_DATA.md), [security](12_SECURITY.md).

@@ -3,7 +3,7 @@ import express from "express";
 import { pathToFileURL } from "node:url";
 import { connectDatabase } from "./db.js";
 import { serverConfig } from "./config.js";
-import { allowedApplications, allowLaunch } from "./access.js";
+import { allowedApplications, allowLaunch, frequentApplications, recordAuthorizedLaunch } from "./access.js";
 import { reserve } from "./rate.js";
 import {
   randomToken, validToken, sessionDigest, normalizeEmail, validEmail, verifyPassword,
@@ -27,13 +27,13 @@ export function createApp(db, config = serverConfig()) {
     const raw = cookie(req, config.sessionName);
     return validToken(raw) ? raw : "";
   }
-  async function principal(req,res) {
+  async function principal(req,res,repository=db) {
     const raw = rawSession(req);
     if (!raw) return null;
-    const record = await db.session.findUnique({where:{digest:sessionDigest(raw)},include:{user:true}});
+    const record = await repository.session.findUnique({where:{digest:sessionDigest(raw)},include:{user:true}});
     if (record && record.expiresAt > new Date() && record.user.active && record.userVersion === record.user.sessionVersion)
       return record.user;
-    await db.session.deleteMany({where:{digest:sessionDigest(raw)}});
+    await repository.session.deleteMany({where:{digest:sessionDigest(raw)}});
     res.clearCookie(config.sessionName,options);
     return null;
   }
@@ -122,6 +122,17 @@ export function createApp(db, config = serverConfig()) {
     if (!user) return error(res,401,"authentication_required");
     return res.json({apps:await allowedApplications(db,user)});
   });
+  // History reflects accepted portal opens only. Re-check authorization within
+  // the same short serializable transaction as the query or increment so concurrent
+  // account/grant and application changes have a well-defined ordering.
+  const visitTransaction = {isolationLevel:"Serializable",maxWait:5000,timeout:8000};
+  app.get(path+"apps/frequent",async(req,res)=>{
+    const apps=await db.$transaction(async tx=>{
+      const user=await principal(req,res,tx);
+      return user ? await frequentApplications(tx,user) : null;
+    },visitTransaction);
+    return apps===null ? error(res,401,"authentication_required") : res.json({apps});
+  });
   app.get(path+"apps/:key/launch",async(req,res)=>{
     const user=await principal(req,res);
     if (!user) return error(res,401,"authentication_required");
@@ -129,7 +140,23 @@ export function createApp(db, config = serverConfig()) {
     const url=await allowLaunch(db,user,req.params.key);
     return url ? res.json({url}) : error(res,404,"not_found");
   });
-  app.all([path+"session",path+"apps",path+"apps/:key/launch"],(req,res)=>res.set("Allow","GET").status(405).json({code:"method_not_allowed"}));
+  app.post(path+"apps/:key/launch",csrfRequired,async(req,res)=>{
+    // The caller never supplies a destination, visit count, identity or other body.
+    if (req.originalUrl.includes("?") || req.headers["transfer-encoding"] ||
+        (req.headers["content-length"]!==undefined && req.headers["content-length"]!=="0"))
+      return error(res,400,"invalid_request");
+    const result=await db.$transaction(async tx=>{
+      const user=await principal(req,res,tx);
+      if (!user) return {status:401};
+      const url=await recordAuthorizedLaunch(tx,user,req.params.key);
+      return url ? {status:200,url} : {status:404};
+    },visitTransaction);
+    if (result.status===401) return error(res,401,"authentication_required");
+    if (result.status===404) return error(res,404,"not_found");
+    return res.json({url:result.url});
+  });
+  app.all([path+"session",path+"apps",path+"apps/frequent"],(req,res)=>res.set("Allow","GET").status(405).json({code:"method_not_allowed"}));
+  app.all(path+"apps/:key/launch",(req,res)=>res.set("Allow","GET, POST").status(405).json({code:"method_not_allowed"}));
   app.all([path+"auth/login",path+"auth/logout"],(req,res)=>res.set("Allow","POST").status(405).json({code:"method_not_allowed"}));
   app.use((req,res)=>error(res,404,"not_found"));
   // Never log raw payloads, framework error objects, cookies, or DB URLs.
@@ -153,6 +180,7 @@ async function start() {
     await db.session.count();
     await db.loginWindow.count();
     await db.grant.count();
+    await db.appVisit.count();
     const server=createApp(db,config).listen(config.port,config.local?"127.0.0.1":"0.0.0.0",
       ()=>console.log(`Portal API listening on port ${config.port}.`));
     server.on("error",async()=>{console.error("Portal listener unavailable."); await db.$disconnect(); process.exit(1);});

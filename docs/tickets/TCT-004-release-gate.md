@@ -3,7 +3,7 @@
 - Milestone / track: Integration/release
 - Status: BLOCKED
 - Owner: Unassigned
-- Blocked by: TCT-002 and TCT-003 implemented and accepted on reviewed combined source; production approval separate
+- Blocked by: TCT-002, TCT-003 and TCT-005 implemented and accepted on reviewed combined source; production approval separate
 - Shared-file writer: Slot required
 
 ## Outcome
@@ -14,7 +14,7 @@ Integration checks using authorized fixtures/environment; no production deployme
 
 ## Acceptance and verification
 - [ ] Positive and negative auth/grant/session/redirect/config tests; real browser on combined local backend, synthetic principals only. Exact package locks, migrations and safe env setup documented.
-- [ ] Desktop/mobile/keyboard, product boundaries and failure states.
+- [ ] Desktop/mobile/keyboard dashboard and profile/navigation, per-account visit counts with grant/revoke filtering, product boundaries and failure states.
 - [ ] Deployment/rollback plan, exact revision and applicable CI.
 - [ ] Human security/release review; decision recorded.
 

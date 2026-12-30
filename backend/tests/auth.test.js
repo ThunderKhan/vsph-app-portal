@@ -277,3 +277,135 @@ test("operator commands grant, revoke and deactivate accounts without public pri
     err.stderr.includes("Portal account does not exist") && !err.stderr.includes(password));
   assert.equal((await db.user.findUniqueOrThrow({where:{id:users.user.id}})).role,"user");
 });
+
+const frequent = prefix+"apps/frequent";
+const opened = (browser,key,options={}) => browser.request(launch(key),{method:"POST",...options});
+async function visits(browser) {
+  const r=await browser.request(frequent);
+  assert.equal(r.status,200);
+  assert.match(r.headers.get("Cache-Control"),/no-store/);
+  for(const app of r.data.apps){
+    assert.deepEqual(Object.keys(app).sort(),["key","last_visited_at","name","visit_count"]);
+    assert.ok(Number.isInteger(app.visit_count)&&app.visit_count>=1);
+    assert.equal(new Date(app.last_visited_at).toISOString(),app.last_visited_at);
+  }
+  return r.data.apps.map(a=>[a.key,a.visit_count]);
+}
+
+test("launch history starts empty and records only deliberately accepted authorized POST launches",async()=>{
+  const anon=new Browser();
+  assert.equal((await anon.request(frequent)).status,401);
+  await anon.request(state);
+  assert.equal((await opened(anon,"crm")).status,401);
+
+  const b=new Browser();assert.equal((await b.signIn()).status,200);
+  await db.grant.create({data:{userId:users.user.id,appKey:"lms"}});
+  assert.deepEqual(await b.list(),["lms"]);
+  assert.deepEqual(await visits(b),[]);
+  // Legacy safe GET resolves the same destination, but never adds history.
+  assert.deepEqual((await b.request(launch("lms"))).data,{url:"/lms/login"});
+  assert.deepEqual(await visits(b),[]);
+  for(const key of ["crm","unknown"])assert.equal((await opened(b,key)).status,404);
+  for(const request of [
+    {csrf:null}, {csrf:"invalid"}, {sourceOrigin:"https://untrusted.example.invalid"},
+  ]){
+    assert.equal((await opened(b,"lms",request)).status,403);
+  }
+  assert.equal((await opened(b,"lms",{body:{url:"/crm/v2/login",userId:users.admin.id}})).status,400);
+  assert.equal((await opened(b,"lms",{body:{}})).status,400);
+  assert.equal((await b.request(launch("lms")+"?next=/other",{method:"POST"})).status,400);
+  assert.equal(await db.appVisit.count(),0);
+  const result=await opened(b,"lms");
+  assert.equal(result.status,200);assert.deepEqual(result.data,{url:"/lms/login"});
+  assert.deepEqual(await visits(b),[["lms",1]]);
+  assert.equal((await db.appVisit.findFirstOrThrow()).userId,users.user.id);
+});
+
+test("launch history is isolated by account and filtered on current grants, disabled apps and role changes",async()=>{
+  const user=new Browser(),admin=new Browser(),superadmin=new Browser(),zero=new Browser();
+  assert.equal((await user.signIn()).status,200);
+  assert.equal((await admin.signIn("admin")).status,200);
+  assert.equal((await superadmin.signIn("superadmin")).status,200);
+  assert.equal((await zero.signIn("zero")).status,200);
+  assert.deepEqual(await visits(zero),[]);
+  for(const u of [users.user,users.admin]) await db.grant.create({data:{userId:u.id,appKey:"lms"}});
+  assert.equal((await opened(user,"lms")).status,200);
+  assert.equal((await opened(user,"lms")).status,200);
+  assert.equal((await opened(admin,"lms")).status,200);
+  assert.equal((await opened(superadmin,"crm")).status,200);
+  assert.equal((await opened(superadmin,"lms")).status,200);
+  assert.deepEqual(await visits(user),[["lms",2]]);
+  assert.deepEqual(await visits(admin),[["lms",1]]);
+  assert.deepEqual(new Set((await visits(superadmin)).map(a=>a[0])),new Set(["crm","lms"]));
+  assert.deepEqual(await visits(zero),[]);
+  await db.grant.deleteMany({where:{userId:users.user.id,appKey:"lms"}});
+  assert.deepEqual(await visits(user),[]);
+  assert.equal((await opened(user,"lms")).status,404);
+  assert.equal((await db.appVisit.findUniqueOrThrow({where:{userId_appKey:{userId:users.user.id,appKey:"lms"}}})).visitCount,2);
+  // History survives a revoked grant but is not shown or updated until restored.
+  await db.grant.create({data:{userId:users.user.id,appKey:"lms"}});
+  assert.deepEqual(await visits(user),[["lms",2]]);
+  await db.application.update({where:{key:"lms"},data:{enabled:false}});
+  for(const b of [user,admin,superadmin]){
+    assert.ok((await visits(b)).every(([key])=>key!=="lms"));
+    assert.equal((await opened(b,"lms")).status,404);
+  }
+  assert.deepEqual(await visits(superadmin),[["crm",1]]);
+  await db.user.update({where:{id:users.superadmin.id},data:{role:"user"}});
+  assert.deepEqual(await visits(superadmin),[]);
+  assert.equal((await opened(superadmin,"crm")).status,404);
+  await db.user.delete({where:{id:users.admin.id}});
+  assert.equal(await db.appVisit.count({where:{userId:users.admin.id}}),0);
+});
+
+test("frequent apps order by accepted count, timestamp recency and deterministic key; count saturates safely",async()=>{
+  const b=new Browser();assert.equal((await b.signIn("superadmin")).status,200);
+  assert.equal((await opened(b,"crm")).status,200);
+  assert.equal((await opened(b,"lms")).status,200);
+  assert.equal((await opened(b,"lms")).status,200);
+  assert.deepEqual(await visits(b),[["lms",2],["crm",1]]);
+  await new Promise(resolve=>setTimeout(resolve,20));
+  assert.equal((await opened(b,"crm")).status,200);
+  assert.deepEqual(await visits(b),[["crm",2],["lms",2]]);
+  // Exact tie is constructed only in this isolated fixture, never in app data.
+  await db.appVisit.updateMany({data:{lastVisitedAt:new Date("2026-01-01T00:00:00.000Z")}});
+  assert.deepEqual(await visits(b),[["crm",2],["lms",2]]);
+  await db.appVisit.update({where:{userId_appKey:{userId:users.superadmin.id,appKey:"lms"}},data:{visitCount:2147483647}});
+  assert.equal((await opened(b,"lms")).status,200);
+  assert.deepEqual(await visits(b),[["lms",2147483647],["crm",2]]);
+});
+
+test("retired sessions cannot read or add launch history",async()=>{
+  for(const change of ["logout","expire","disable","revoke"]){
+    const b=new Browser();await db.user.update({where:{id:users.superadmin.id},data:{active:true}});
+    assert.equal((await b.signIn("superadmin")).status,200);
+    const before=await db.appVisit.count({where:{userId:users.superadmin.id}});
+    if(change==="logout"){
+      const oldCookies=new Map(b.cookies),oldCsrf=b.csrf;
+      assert.equal((await b.request(logout,{method:"POST"})).status,204);
+      b.cookies=oldCookies;b.csrf=oldCsrf; // Replay only in this isolated HTTP fixture.
+    }else if(change==="expire"){
+      await db.session.updateMany({where:{userId:users.superadmin.id},data:{expiresAt:new Date(0)}});
+    }else if(change==="disable"){
+      await db.user.update({where:{id:users.superadmin.id},data:{active:false}});
+    }else{
+      await db.user.update({where:{id:users.superadmin.id},data:{sessionVersion:{increment:1}}});
+    }
+    assert.equal((await opened(b,"crm")).status,401);
+    assert.equal((await b.request(frequent)).status,401);
+    assert.equal(await db.appVisit.count({where:{userId:users.superadmin.id}}),before);
+  }
+});
+
+test("concurrent authorization increments cannot lose or duplicate an accepted launch",async()=>{
+  const b=new Browser();assert.equal((await b.signIn("superadmin")).status,200);
+  const outcomes=await Promise.all(Array.from({length:12},()=>opened(b,"crm")));
+  assert.ok(outcomes.every(r=>[200,503].includes(r.status)));
+  const accepted=outcomes.filter(r=>r.status===200);
+  assert.ok(accepted.length>=1);
+  assert.ok(accepted.every(r=>r.data.url==="/crm/v2/login"));
+  assert.deepEqual(await visits(b),[["crm",accepted.length]]);
+  // A subsequent request remains available after any transient conflict.
+  assert.equal((await opened(b,"crm")).status,200);
+  assert.deepEqual(await visits(b),[["crm",accepted.length+1]]);
+});

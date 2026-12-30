@@ -15,6 +15,7 @@ States: OPEN, IN_PROGRESS (optional), IN_REVIEW, DONE (on merge)/DONE, BLOCKED, 
 | [TCT-001 — Branded login UI](TCT-001-login-ui.md) | None; directed separate implementation | Slot |
 | [TCT-002 — Real identity and session contract](TCT-002-identity-session.md) | Directed and owner-agreed Express contract; isolated local dev | Slot |
 | [TCT-003 — Permission-aware application launch](TCT-003-app-grants.md) | Policy confirmed; TCT-002 required for end-to-end acceptance | Slot |
-| [TCT-004 — Verified protected launcher and rollout readiness](TCT-004-release-gate.md) | TCT-002/003 checked; separate release approval | Slot |
+| [TCT-004 — Verified protected launcher and rollout readiness](TCT-004-release-gate.md) | TCT-002/003/005 checked; separate release approval | Slot |
+| [TCT-005 — Authenticated dashboard and genuine frequently visited apps](TCT-005-authenticated-dashboard.md) | Existing auth/grants on company baseline; directed follow-up | Slot |
 
 No production deployment follows from ticket backlog. See [template](TEMPLATE.md), [parallel rules](PARALLEL.md), [MVP](../02_MVP.md) and [decisions](../14_DECISIONS.md).

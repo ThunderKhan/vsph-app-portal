@@ -7,6 +7,8 @@
 | Preview | No successful login, credentials persisted, token or unauthorized network requests |
 | Identity | Shared /login for all roles; synthetic success, generic bad credentials, disabled identity, 8h/14d session expiry, logout replay, CSRF/Origin, attempt bound |
 | Grants | Superadmin active registry; reserved admin/user explicit assignment/zero; no implicit privileges; list and launch share policy; revoke/disabled/unknown; direct unauthorized endpoint and cross-user isolation |
+| Dashboard | Canonical /dashboard, authorized /apps, /recent and /profile, Your apps/Show all/search, actual per-account frequent list, mobile sidebar (Apple Design + Sidebar Polish), deterministic local avatar and profile/logout only, reference fidelity and distinct empty/error states |
+| Visit history | Atomic accepted POST count; no count on GET/denial/CSRF/reload; deterministic ordering, cross-account isolation and revoke/disable filtering, disposable migration |
 | Routing | Fixed /crm/v2/login and /lms/login; no open redirects, no SSO or product credentials; independent CRM/LMS auth |
 | Config/audit | Synthetic isolated DB + migrations, documented operator commands, strict DB TLS/CA and verified proxy ingress, secret-free config template, production fail-fast and no credential logging |
 | Dependencies | Locked npm install, patched Prisma/MariaDB versions, fresh npm audit and applicable regression checks |

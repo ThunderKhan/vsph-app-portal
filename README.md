@@ -14,7 +14,7 @@ npm ci
 npm run dev
 ```
 
-Open **http://localhost:5173/login**. The root and /login/ redirect to the canonical sign-in; the authenticated /apps route lists only the applications the server authorizes. Vite proxies /portal-api to the backend on loopback port 8000. No production ingress is configured by this branch.
+Open **http://localhost:5173/login**. The root and /login/ redirect to the canonical sign-in; the authenticated /dashboard is the canonical home, /apps lists all applications the server authorizes, /recent shows current authorized launch history, and /profile shows the current portal identity. Vite proxies /portal-api to the backend on loopback port 8000. No production ingress is configured by this branch.
 
 ```powershell
 npm run typecheck
@@ -23,7 +23,7 @@ npm run build
 
 ## Access model
 
-Every role uses the same sign-in. Super admins have access to all enabled registered applications. The admin role is reserved, with no automatic access. Normal users and admins see only explicitly assigned enabled apps; an account can have no assignments. Each launch is rechecked by the backend. CRM and LMS keep their existing authentication and independently enforce their own access rules. This is not SSO, a CRM/LMS rewrite, or a production deployment.
+Every role uses the same sign-in. Super admins have access to all enabled registered applications. The admin role is reserved, with no automatic access. Normal users and admins see only explicitly assigned enabled apps; an account can have no assignments. Each launch is rechecked by the backend and accepted POST launches update the authenticated account’s frequent-app summary. This counts portal launch acceptance, not downstream CRM/LMS usage or sign-in. CRM and LMS keep their existing authentication and independently enforce their own access rules. This is not SSO, a CRM/LMS rewrite, or a production deployment.
 
 The frontend does not persist passwords or session tokens in browser storage. Remember me uses a server-enforced expiry. VSPH Terms and Privacy Policy remain unlinked footer text until their approved destinations are available.
 

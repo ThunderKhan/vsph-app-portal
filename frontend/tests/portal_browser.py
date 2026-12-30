@@ -1,4 +1,4 @@
-"""Real-browser acceptance for the isolated portal backend and approved login.
+"""Real-browser acceptance for the isolated portal backend, login and dashboard.
 
 Build first, then run against the local Node/Express server on port 8000 with a
 DISPOSABLE database containing synthetic example.invalid fixture users:
@@ -62,7 +62,7 @@ def main():
                 if not request.url.startswith(origin + "/"):
                     external.append(request.url)
                     route.abort()
-                elif request.method == "POST" and request.url in (origin + "/portal-api/auth/login", origin + "/portal-api/auth/logout"):
+                elif request.method == "POST" and request.url in (origin + "/portal-api/auth/login", origin + "/portal-api/auth/logout", origin + "/portal-api/apps/lms/launch", origin + "/portal-api/apps/crm/launch"):
                     allowed_writes.append(request.url)
                     route.continue_()
                 elif request.method not in ("GET", "HEAD"):
@@ -340,9 +340,9 @@ def main():
                 if retain:
                     page.get_by_role("checkbox", name="Remember me").check()
                 page.get_by_role("button", name="Sign in", exact=True).click()
-                page.wait_for_url(origin + "/apps")
+                page.wait_for_url(origin + "/dashboard")
                 page.get_by_role("heading", name="Your apps").wait_for()
-                page.get_by_text(f"Signed in as {name}@example.invalid", exact=True).wait_for()
+                assert context.request.get(origin + "/portal-api/session").json()["user"]["email"] == f"{name}@example.invalid"
                 assert not page.get_by_label("Password", exact=True).count()
                 assert page.evaluate("localStorage.length===0 && sessionStorage.length===0")
                 session_cookie = next(c for c in context.cookies() if c["name"] == "local-vsph-portal-session")
@@ -350,7 +350,8 @@ def main():
                 assert (session_cookie["expires"] > time.time()) if retain else (session_cookie["expires"] == -1)
 
             def logout():
-                page.get_by_role("button", name="Sign out", exact=True).click()
+                page.get_by_role("button", name="Account menu", exact=True).click()
+                page.get_by_role("menuitem", name="Logout", exact=True).click()
                 page.wait_for_url(origin + "/login")
                 page.get_by_role("heading", name="Sign in to VSPH").wait_for()
                 assert not page.get_by_role("heading", name="Your apps").count()
@@ -369,27 +370,99 @@ def main():
             assert context.request.get(origin + "/portal-api/apps/crm/launch").status == 404
             logout()
             login_as("portal-member", retain=True)
-            page.get_by_role("button", name="VSPH LMS", exact=True).wait_for()
-            assert not page.get_by_role("button", name="VSPH CRM", exact=True).count()
+            apps = page.get_by_role("region", name="Your apps")
+            activity = page.get_by_role("region", name="Frequently visited")
+            apps.get_by_role("button", name="Open VSPH LMS", exact=True).wait_for()
+            assert not page.get_by_role("button", name="Open VSPH CRM", exact=True).count()
+            activity.get_by_text("Apps you open through this portal will appear here.").wait_for()
             assert context.request.get(origin + "/portal-api/apps/crm/launch").status == 404
-            page.get_by_role("button", name="VSPH LMS", exact=True).click()
+            assert context.request.get(origin + "/portal-api/apps/lms/launch").status == 200
+            assert context.request.get(origin + "/portal-api/apps/frequent").json() == {"apps": []}
+            page.get_by_role("link", name="Show all", exact=True).click()
+            page.wait_for_url(origin + "/apps")
+            page.get_by_role("heading", name="All apps").wait_for()
+            search = page.get_by_role("searchbox", name="Search apps")
+            search.fill("CRM")
+            page.get_by_text("No matching apps.", exact=True).first.wait_for()
+            search.press("Enter")
+            assert not page.locator(".dashboard-content").get_by_role("button", name="Open VSPH CRM").count()
+            search.fill("LMS")
+            search.press("Enter")
+            page.locator(".dashboard-content").get_by_role("button", name="Open VSPH LMS", exact=True).wait_for()
+            search.fill("")
+            page.get_by_role("link", name="For you", exact=True).click()
+            page.wait_for_url(origin + "/dashboard")
+            apps.get_by_role("button", name="Open VSPH LMS", exact=True).click()
             page.wait_for_url(origin + "/lms/login")
             assert launches == [origin + "/lms/login"]
+            frequent = context.request.get(origin + "/portal-api/apps/frequent").json()["apps"]
+            assert len(frequent) == 1 and frequent[0]["key"] == "lms" and frequent[0]["visit_count"] == 1
             page.goto(origin + "/login", wait_until="networkidle")
-            page.wait_for_url(origin + "/apps")
-            page.get_by_role("button", name="VSPH LMS", exact=True).wait_for()
+            page.wait_for_url(origin + "/dashboard")
+            activity.get_by_role("button", name="Open VSPH LMS", exact=True).wait_for()
+            page.get_by_role("link", name="Recent", exact=True).click()
+            page.wait_for_url(origin + "/recent")
+            page.get_by_role("heading", name="Recent", exact=True).wait_for()
+            page.locator(".dashboard-content").get_by_role("button", name="Open VSPH LMS", exact=True).wait_for()
+            page.get_by_role("link", name="For you", exact=True).click()
+            page.wait_for_url(origin + "/dashboard")
 
-            # Simulate another same-origin tab changing the authenticated cookie
-            # via the real backend, then revalidate principal on reactivation.
+            # Simulate a different principal in another same-origin tab.
             token = context.request.get(origin + "/portal-api/session").json()["csrf_token"]
             switched = context.request.post(origin + "/portal-api/auth/login", headers={"Origin": origin, "X-CSRFToken": token}, data={"email": "portal-owner@example.invalid", "password": fixture_password, "remember_me": False})
             assert switched.status == 200
             page.bring_to_front()
             page.evaluate("document.dispatchEvent(new Event('visibilitychange'))")
-            page.get_by_text("Signed in as portal-owner@example.invalid", exact=True).wait_for()
-            page.get_by_role("button", name="VSPH LMS", exact=True).wait_for()
-            page.get_by_role("button", name="VSPH CRM", exact=True).wait_for()
-            assert not page.get_by_text("Signed in as portal-member@example.invalid", exact=True).count()
+            apps.get_by_role("button", name="Open VSPH CRM", exact=True).wait_for()
+            activity.get_by_text("Apps you open through this portal will appear here.").wait_for()
+            account = page.get_by_role("button", name="Account menu")
+            account.focus()
+            account.press("ArrowDown")
+            menu = page.get_by_role("menu", name="Account")
+            menu.wait_for()
+            assert menu.get_by_role("menuitem").all_text_contents() == ["Profile", "Logout"]
+            page.keyboard.press("Escape")
+            assert not menu.count() and account.evaluate("el=>document.activeElement===el")
+            account.click()
+            menu.get_by_role("menuitem", name="Profile").click()
+            page.wait_for_url(origin + "/profile")
+            page.get_by_role("heading", name="Profile", exact=True).wait_for()
+            page.get_by_text("portal-owner@example.invalid", exact=True).wait_for()
+            assert not page.get_by_text("portal-member@example.invalid", exact=True).count()
+            page.get_by_role("link", name="For you", exact=True).click()
+            page.wait_for_url(origin + "/dashboard")
+            # Actual recorded owner activity, not fictional dashboard rows.
+            for app_name, dest in (("VSPH CRM", "/crm/v2/login"), ("VSPH LMS", "/lms/login")):
+                apps.get_by_role("button", name="Open " + app_name, exact=True).click()
+                page.wait_for_url(origin + dest)
+                page.goto(origin + "/dashboard", wait_until="networkidle")
+                activity.get_by_role("button", name="Open " + app_name, exact=True).wait_for()
+            assert len(context.request.get(origin + "/portal-api/apps/frequent").json()["apps"]) == 2
+            if screenshots:
+                page.screenshot(path=str(output / "portal-dashboard-desktop.png"), animations="disabled", full_page=True)
+            row = page.get_by_role("link", name="For you", exact=True)
+            old_icon = row.locator("svg").bounding_box()
+            page.get_by_role("button", name="Collapse navigation").click()
+            page.wait_for_timeout(250)
+            new_icon = row.locator("svg").bounding_box()
+            assert abs(old_icon["x"] - new_icon["x"]) < 1 and abs(old_icon["y"] - new_icon["y"]) < 1, (old_icon, new_icon)
+            page.get_by_role("button", name="Expand navigation").click()
+            for width, height in ((1366,768), (1024,768), (768,1024), (390,844), (320,640)):
+                page.set_viewport_size({"width": width,"height":height})
+                assert page.evaluate("document.documentElement.scrollWidth<=window.innerWidth"), width
+                if width <= 760:
+                    assert not page.get_by_role("navigation", name="Main navigation").is_visible()
+                    page.get_by_role("button", name="Expand navigation").click()
+                    page.get_by_role("navigation", name="Main navigation").wait_for()
+                    page.get_by_role("link", name="Recent", exact=True).click()
+                    page.wait_for_url(origin + "/recent")
+                    assert not page.get_by_role("navigation", name="Main navigation").is_visible()
+                    page.get_by_role("button", name="Expand navigation").click()
+                    page.get_by_role("link", name="For you", exact=True).click()
+                    page.wait_for_url(origin + "/dashboard")
+                    if screenshots and width == 390:
+                        page.screenshot(path=str(output / "portal-dashboard-mobile.png"), animations="disabled", full_page=True)
+            page.set_viewport_size({"width":1600,"height":1066})
             logout()
             assert not writes, writes
             assert not external, external
@@ -429,7 +502,7 @@ def main():
             assert not external, external
             assert not writes, writes
             browser.close()
-        print("PASS: real Node/Express login, reject wrong credentials, zero-app user and reserved admin, LMS-only user, superadmin all apps, server-vetted launch, session/remember cookies, cross-tab principal refresh, real logout, anonymous /apps gate; approved login artwork, five viewports, password reveal, native bounce checkbox, inline validation, keyboard, reduced motion; no external requests, unexpected writes or browser storage.")
+        print("PASS: real Node/Express login, reject wrong credentials, zero-app user and reserved admin, LMS-only user, superadmin all apps, server-vetted launch, session/remember cookies, cross-tab principal refresh, real logout, anonymous /apps gate, actual registered launch history, authorized search, sidebar, profile and responsive dashboard; approved login artwork, five viewports, password reveal, native bounce checkbox, inline validation, keyboard, reduced motion; no external requests, unexpected writes or browser storage.")
     finally:
         server.terminate()
         server.wait(timeout=10)

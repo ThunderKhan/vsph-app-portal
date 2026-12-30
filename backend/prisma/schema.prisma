@@ -21,6 +21,7 @@ model User {
   sessionVersion Int       @default(1)
   grants         Grant[]
   sessions       Session[]
+  visits         AppVisit[]
   @@map("portal_users")
 }
 
@@ -29,6 +30,7 @@ model Application {
   name      String @db.VarChar(80)
   enabled   Boolean @default(true)
   grants    Grant[]
+  visits    AppVisit[]
   @@map("portal_applications")
 }
 
@@ -59,4 +61,17 @@ model LoginWindow {
   attempts Int
   @@index([bucket])
   @@map("portal_login_windows")
+}
+
+// Measures accepted launch requests from this portal, not downstream app activity.
+model AppVisit {
+  userId Int
+  appKey String @db.VarChar(64)
+  visitCount Int @default(1)
+  lastVisitedAt DateTime @db.DateTime(3)
+  user User @relation(fields: [userId], references: [id], onDelete: Cascade)
+  app Application @relation(fields: [appKey], references: [key], onDelete: Cascade)
+  @@id([userId, appKey])
+  @@index([appKey])
+  @@map("portal_app_visits")
 }

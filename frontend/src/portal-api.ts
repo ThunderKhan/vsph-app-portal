@@ -5,6 +5,7 @@ export type AnonymousSession = { authenticated: false; user: null; csrf_token: s
 export type AuthenticatedSession = { authenticated: true; user: PortalUser; csrf_token: string }
 export type PortalSession = AnonymousSession | AuthenticatedSession
 export type PortalApp = { key: string; name: string }
+export type FrequentApp = PortalApp & { visit_count: number; last_visited_at: string }
 export type SignInCredentials = { email: string; password: string; remember_me: boolean }
 export type SignInResult = { ok: true } | { ok: false; message: string }
 export type LaunchDestination = '/lms/login' | '/crm/v2/login'
@@ -98,8 +99,27 @@ export async function getApps(signal?: AbortSignal): Promise<PortalApp[]> {
   return result
 }
 
-export async function launchApp(key: string): Promise<LaunchDestination> {
-  const response = await request(`/portal-api/apps/${encodeURIComponent(key)}/launch`)
+export async function getFrequentApps(signal?: AbortSignal): Promise<FrequentApp[]> {
+  const response = await request('/portal-api/apps/frequent', { signal })
+  const value: unknown = await response.json()
+  if (!record(value) || !Array.isArray(value.apps)) throw new Error('Invalid application history response')
+  const keys = new Set<string>()
+  const result: FrequentApp[] = []
+  for (const app of value.apps) {
+    if (!record(app) || typeof app.key !== 'string' || !/^[a-zA-Z0-9_-]{1,64}$/.test(app.key) ||
+        typeof app.name !== 'string' || !app.name.trim() || keys.has(app.key) ||
+        typeof app.visit_count !== 'number' || !Number.isSafeInteger(app.visit_count) || app.visit_count < 1 ||
+        typeof app.last_visited_at !== 'string' || !Number.isFinite(Date.parse(app.last_visited_at))) throw new Error('Invalid application history response')
+    keys.add(app.key)
+    result.push({ key: app.key, name: app.name, visit_count: app.visit_count, last_visited_at: app.last_visited_at })
+  }
+  return result
+}
+
+export async function launchApp(key: string, token: string): Promise<LaunchDestination> {
+  const response = await request(`/portal-api/apps/${encodeURIComponent(key)}/launch`, {
+    method: 'POST', headers: { 'X-CSRFToken': token },
+  })
   const value: unknown = await response.json()
   if (!record(value) || (value.url !== '/lms/login' && value.url !== '/crm/v2/login')) throw new Error('Unapproved launch destination')
   return value.url
