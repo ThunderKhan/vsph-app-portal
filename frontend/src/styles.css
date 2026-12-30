@@ -1,0 +1,382 @@
+/* Tokens from the original VSPH Leads DESIGN.md. */
+:root {
+  --vsph-navy: #00255a;
+  --vsph-core-blue: #0069c8;
+  --vsph-light-blue: #50c0e8;
+  --vsph-grey: #f1f2f2;
+  --vsph-white: #fff;
+  --vsph-black: #000;
+  --ink: #182230;
+  --muted: #435c7d;
+  --line: #e4e7ec;
+  --surface: #f7f8fa;
+  --tint: #edf4fb;
+  --error: #9b2942;
+  font-family: Inter, Arial, sans-serif;
+  color: var(--vsph-navy);
+  background: var(--vsph-grey);
+  font-synthesis: none;
+  text-rendering: optimizeLegibility;
+  -webkit-font-smoothing: antialiased;
+}
+
+*, *::before, *::after { box-sizing: border-box; }
+body { margin: 0; min-width: 320px; min-height: 100vh; }
+button, input { font: inherit; }
+button { cursor: pointer; }
+button:disabled { opacity: .6; cursor: not-allowed; }
+button:focus-visible, input:focus-visible { outline: 2px solid var(--vsph-core-blue); outline-offset: 3px; }
+svg { width: 20px; height: 20px; flex: 0 0 auto; }
+
+.portal {
+  display: grid;
+  grid-template-columns: minmax(0, 41.4fr) minmax(0, 58.6fr);
+  min-height: 100svh;
+  background:
+    radial-gradient(ellipse 38% 36% at 3% 1%, color-mix(in srgb, var(--vsph-core-blue) 14%, transparent), transparent 85%),
+    radial-gradient(ellipse 40% 38% at 1% 100%, color-mix(in srgb, var(--vsph-light-blue) 23%, transparent), transparent 84%),
+    var(--vsph-grey);
+}
+
+.portal-intro {
+  min-width: 0;
+  --intro-inset: clamp(2.2rem, 4.6vw, 5.5rem);
+  --artwork-inset: 9px;
+  display: flex;
+  flex-direction: column;
+  justify-content: flex-end;
+  align-items: stretch;
+  padding: var(--intro-inset);
+  padding-bottom: 20px;
+}
+
+.intro-content { width: 100%; max-width: 580px; }
+.portal-intro h1 {
+  margin: 0;
+  color: var(--vsph-navy);
+  font-size: clamp(3rem, 4.35vw, 4.4rem);
+  line-height: .99;
+  font-weight: 700;
+  letter-spacing: -.04em;
+}
+.portal-intro h1 em { color: var(--vsph-core-blue); font-weight: 650; }
+.intro-copy {
+  color: var(--muted);
+  font-size: clamp(1rem, 1.55vw, 1.38rem);
+  line-height: 1.45;
+  letter-spacing: -.018em;
+  margin: 23px 0 28px;
+  max-width: 435px;
+}
+.intro-artwork {
+  /* Break out of the copy inset to center the larger doorway in its panel. */
+  width: calc(100% + 2 * (var(--intro-inset) - var(--artwork-inset)));
+  margin-inline: calc(var(--artwork-inset) - var(--intro-inset));
+  flex-shrink: 0;
+  /* The doorway asset has transparent padding below its visible base. */
+  aspect-ratio: 800 / 332;
+  overflow: hidden;
+}
+.intro-artwork img {
+  display: block;
+  width: 100%;
+  height: auto;
+}
+
+.signin-panel {
+  display: grid;
+  grid-template-rows: auto minmax(0, 1fr) auto;
+  min-width: 0;
+  margin: 20px 20px 20px 0;
+  min-height: calc(100svh - 40px);
+  border: 1px solid color-mix(in srgb, var(--vsph-white) 90%, var(--line));
+  --round-radius: 28px;
+  border-radius: var(--round-radius);
+  background: var(--vsph-white);
+  padding: 30px 32px 26px;
+}
+.panel-header { display: flex; align-items: center; justify-content: space-between; gap: 20px; }
+.brand { display: flex; align-items: center; gap: 13px; min-width: 0; }
+.brand img { display: block; width: 124px; height: auto; flex-shrink: 0; }
+
+.signin-content {
+  align-self: center;
+  justify-self: center;
+  width: min(100%, 392px);
+  padding: 34px 0 54px;
+}
+.signin-heading { text-align: center; margin: 0 0 34px; }
+.signin-heading h2 {
+  font-size: clamp(1.5rem, 1.65vw, 1.625rem);
+  line-height: 1.2;
+  letter-spacing: -.035em;
+  margin: 0;
+  font-weight: 700;
+  color: var(--vsph-black);
+}
+form { display: grid; gap: 16px; }
+.form-field { display: grid; gap: 8px; }
+.form-field label { font-weight: 600; color: var(--ink); font-size: 13px; }
+.input-wrap { position: relative; }
+.input-wrap input {
+  width: 100%;
+  height: 56px;
+  padding: 0 54px 0 16px;
+  --round-radius: 10px;
+  border-radius: var(--round-radius);
+  color: var(--vsph-navy);
+  border: 1px solid color-mix(in srgb, var(--muted) 70%, var(--vsph-white));
+  background: var(--vsph-white);
+  font-size: 16px;
+  transition: border-color .15s ease, box-shadow .15s ease;
+}
+.input-wrap input::placeholder { color: var(--muted); opacity: .88; }
+.input-wrap input:hover { border-color: color-mix(in srgb, var(--vsph-core-blue) 75%, var(--vsph-white)); }
+.input-wrap input:focus { border-color: var(--vsph-core-blue); outline: none; box-shadow: 0 0 0 3px color-mix(in srgb, var(--vsph-core-blue) 13%, transparent); }
+.input-wrap input:focus-visible { outline: 2px solid var(--vsph-core-blue); outline-offset: 2px; box-shadow: none; }
+.input-wrap input[aria-invalid="true"] { border-color: var(--error); }
+.field-error { color: var(--error); font-size: 13px; line-height: 1.45; margin: 0; }
+.input-wrap > svg, .password-toggle {
+  position: absolute;
+  right: 13px;
+  top: 50%;
+  transform: translateY(-50%);
+  color: var(--muted);
+  pointer-events: none;
+}
+.password-toggle {
+  width: 44px;
+  height: 44px;
+  right: 4px;
+  border: 0;
+  background: transparent;
+  display: grid;
+  place-items: center;
+  pointer-events: auto;
+  --round-radius: 8px;
+  border-radius: var(--round-radius);
+}
+.password-toggle:hover { color: var(--vsph-navy); background: var(--surface); }
+.password-toggle svg, .input-wrap > svg { width: 19px; height: 19px; }
+/* BounceCheckbox reference: 200ms check/fill, spring-like swell and press.
+   The native input remains accessible; decoration never changes label text. */
+.remember-option {
+  --size: 1em;
+  --checkbox-radius: 2px;
+  --checkbox-spring: cubic-bezier(.23, 1.35, .32, 1);
+  position: relative;
+  display: inline-flex;
+  align-items: center;
+  gap: 10px;
+  width: fit-content;
+  min-height: 44px;
+  font-size: 16px;
+  color: var(--vsph-black);
+  cursor: pointer;
+  touch-action: manipulation;
+}
+.remember-option input {
+  position: absolute;
+  top: 50%;
+  left: 0;
+  width: var(--size);
+  height: var(--size);
+  margin: 0;
+  transform: translateY(-50%);
+  opacity: 0;
+  z-index: 1;
+  cursor: pointer;
+}
+.bounce-checkbox__frame {
+  display: inline-grid;
+  flex: 0 0 var(--size);
+  width: var(--size);
+  height: var(--size);
+  border-radius: var(--checkbox-radius);
+  pointer-events: none;
+  transform-origin: center;
+  transition: transform 160ms cubic-bezier(.23,1,.32,1);
+}
+.bounce-checkbox__box {
+  position: relative;
+  display: grid;
+  place-items: center;
+  width: 100%;
+  height: 100%;
+  overflow: hidden;
+  border-radius: inherit;
+  background: var(--vsph-white);
+  box-shadow: inset 0 0 0 1.5px var(--vsph-navy);
+  transform-origin: center;
+  transition: box-shadow 120ms ease;
+}
+.bounce-checkbox__fill {
+  position: absolute;
+  inset: 0;
+  border-radius: inherit;
+  background: var(--vsph-core-blue);
+  transform: scale(0);
+  transform-origin: center;
+  transition: transform 200ms var(--checkbox-spring);
+}
+.bounce-checkbox__tick {
+  position: relative;
+  width: 68%;
+  height: 68%;
+  overflow: visible;
+  fill: none;
+  stroke: var(--vsph-white);
+  stroke-width: 2.6;
+  stroke-linecap: round;
+  stroke-linejoin: round;
+}
+.bounce-checkbox__tick path {
+  stroke-dashoffset: 1;
+  transition: stroke-dashoffset 200ms var(--checkbox-spring);
+}
+@media (hover: hover) and (pointer: fine) {
+  .remember-option:hover .bounce-checkbox__box {
+    box-shadow: inset 0 0 0 1.5px color-mix(in srgb, var(--vsph-navy) 65%, var(--vsph-core-blue));
+  }
+}
+.remember-option:active .bounce-checkbox__frame { transform: scale(.95); }
+.remember-option input:focus-visible + .bounce-checkbox__frame {
+  outline: 2px solid var(--vsph-core-blue);
+  outline-offset: 3px;
+}
+.remember-option input:checked + .bounce-checkbox__frame .bounce-checkbox__fill { transform: scale(1); }
+.remember-option input:checked + .bounce-checkbox__frame .bounce-checkbox__tick path { stroke-dashoffset: 0; }
+.remember-option input:checked + .bounce-checkbox__frame .bounce-checkbox__box { animation: checkbox-swell 200ms var(--checkbox-spring); }
+@keyframes checkbox-swell {
+  0%, 100% { transform: scale(1); }
+  65% { transform: scale(1.07); }
+}
+.remember-option input:focus-visible + .bounce-checkbox__frame .bounce-checkbox__box { animation: none; }
+.remember-option input:focus-visible + .bounce-checkbox__frame .bounce-checkbox__fill,
+.remember-option input:focus-visible + .bounce-checkbox__frame .bounce-checkbox__tick path { transition: none; }
+@media (prefers-reduced-motion: reduce) {
+  .remember-option:active .bounce-checkbox__frame { transform: none; }
+  .remember-option .bounce-checkbox__frame,
+  .remember-option .bounce-checkbox__box,
+  .remember-option .bounce-checkbox__fill,
+  .remember-option .bounce-checkbox__tick path { transition: none; }
+  .remember-option input:checked + .bounce-checkbox__frame .bounce-checkbox__box { animation: none; }
+}
+@media (forced-colors: active) {
+  .remember-option input { position: static; transform: none; opacity: 1; flex: 0 0 var(--size); }
+  .bounce-checkbox__frame { display: none; }
+}
+.primary-action {
+  position: relative;
+  height: 56px;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  border: 0;
+  --round-radius: 10px;
+  border-radius: var(--round-radius);
+  background: var(--vsph-navy);
+  color: var(--vsph-white);
+  font-weight: 600;
+  font-size: 16px;
+  transform-origin: center;
+  transition: background .16s ease, transform 300ms cubic-bezier(0, 0, .5, 1);
+}
+@media (hover: hover) and (pointer: fine) {
+  .primary-action:not(:disabled):not([aria-disabled="true"]):hover {
+    background: var(--vsph-core-blue);
+    transform: scale(1.01);
+  }
+}
+.primary-action:not(:disabled):not([aria-disabled="true"]):active {
+  background: var(--vsph-core-blue);
+  transform: scale(.99);
+}
+.form-status {
+  padding: 12px 14px;
+  border-radius: 9px;
+  background: var(--tint);
+  color: var(--vsph-navy);
+  font-size: 13px;
+  line-height: 1.5;
+  margin: 0;
+}
+.access-help { text-align: center; color: var(--muted); font-size: 13px; line-height: 1.5; margin-top: 24px; }
+.access-help span { font-weight: 600; color: var(--vsph-navy); }
+.panel-footer { display: flex; justify-content: space-between; align-items: baseline; flex-wrap: wrap; gap: 12px 24px; padding-top: 14px; color: var(--ink); font-size: 14px; line-height: 1.45; }
+.footer-policies { display: flex; flex-wrap: wrap; gap: 12px 24px; color: var(--vsph-black); font-weight: 500; }
+
+
+@media (max-width: 900px) {
+  .portal { grid-template-columns: minmax(0, 36fr) minmax(0, 64fr); }
+  .portal-intro { --intro-inset: 24px; padding: 35px var(--intro-inset) 14px; }
+  .portal-intro h1 { font-size: clamp(2.2rem, 5vw, 3.1rem); }
+  .signin-panel { margin: 14px 14px 14px 0; padding: 24px; --round-radius: 24px; min-height: calc(100svh - 28px); }
+  .panel-header { gap: 12px; }
+  .brand img { width: 106px; }
+  .brand { gap: 9px; }
+}
+@media (max-width: 660px) {
+  .portal { grid-template-columns: 1fr; grid-template-rows: auto 1fr; }
+  .portal-intro { padding: 32px 24px 22px; align-items: flex-start; justify-content: flex-start; }
+  .portal-intro h1 { font-size: clamp(2.1rem, 7.8vw, 3.1rem); line-height: 1.06; }
+  .portal-intro h1 br { display: none; }
+  .intro-copy { font-size: 15px; line-height: 1.5; margin: 12px 0 0; }
+  .intro-artwork { display: none; }
+  .signin-panel { min-height: 0; margin: 0 12px 12px; padding: 19px 20px 20px; --round-radius: 23px; }
+  .brand img { width: 99px; }
+  .signin-content { padding: 43px 0 40px; }
+  .signin-heading { margin-bottom: 28px; }
+  .panel-footer { font-size: 12px; }
+  .footer-policies { gap: 12px 18px; }
+}
+@media (max-width: 365px) {
+  .signin-panel { padding: 18px 16px; }
+  .portal-intro { padding: 25px 20px 18px; }
+}
+/* Continuous corners preserve the reference's diagonal inset rather than
+   enlarging the circular fallback radius on unsupported engines. */
+@supports (corner-shape: squircle) and (border-radius: calc(1px * 1.840896415)) {
+  .signin-panel, .input-wrap input, .primary-action, .password-toggle {
+    corner-shape: squircle;
+    border-radius: calc(var(--round-radius) * 1.840896415);
+  }
+}
+@media (prefers-reduced-motion: reduce) {
+  *, *::before, *::after { scroll-behavior: auto; }
+  .primary-action, .input-wrap input { transition: none; }
+  .primary-action:not(:disabled):not([aria-disabled="true"]):hover,
+  .primary-action:not(:disabled):not([aria-disabled="true"]):active { transform: none; }
+}
+
+
+/* Route-only recovery surface; does not affect the reviewed login layout. */
+.route-not-found {
+  min-height: 100svh;
+  padding: 24px;
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  justify-content: center;
+  gap: 12px;
+  text-align: center;
+}
+.route-not-found h1, .route-not-found p { margin: 0; }
+.route-not-found p { color: var(--muted); line-height: 1.5; }
+.route-not-found a { color: var(--vsph-core-blue); font-weight: 600; text-underline-offset: 3px; }
+.route-not-found a:focus-visible { outline: 2px solid var(--vsph-core-blue); outline-offset: 3px; }
+
+/* Minimal authenticated verification surface, not the final dashboard. */
+.verified-session { min-height: 100svh; background: var(--vsph-white); padding: 24px; }
+.verified-session-header { display: flex; align-items: center; justify-content: space-between; gap: 16px; flex-wrap: wrap; }
+.verified-session-header img { width: 124px; height: auto; }
+.verified-session-content { max-width: 640px; margin: 48px auto 0; }
+.verified-session-content h1 { margin: 0; font-size: 28px; }
+.verified-session-content p { color: var(--muted); overflow-wrap: anywhere; }
+.verified-apps { padding: 0; list-style: none; display: grid; gap: 12px; }
+.verified-apps .secondary-action { width: 100%; text-align: left; overflow-wrap: anywhere; }
+.secondary-action, .text-action { color: var(--vsph-navy); background: var(--vsph-white); font: inherit; cursor: pointer; }
+.secondary-action { border: 1px solid var(--muted); border-radius: 8px; padding: 10px 16px; min-height: 44px; }
+.secondary-action:hover:not(:disabled) { background: var(--tint); }
+.text-action { background: transparent; padding: 0; border: 0; text-decoration: underline; text-underline-offset: 3px; font-weight: 600; }
+.remember-option:has(input:disabled) { cursor: default; }
