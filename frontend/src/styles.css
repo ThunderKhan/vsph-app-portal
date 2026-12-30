@@ -239,3 +239,20 @@ form { display: grid; gap: 16px; }
   .primary-action:not(:disabled):not([aria-disabled="true"]):hover,
   .primary-action:not(:disabled):not([aria-disabled="true"]):active { transform: none; }
 }
+
+
+/* Route-only recovery surface; does not affect the reviewed login layout. */
+.route-not-found {
+  min-height: 100svh;
+  padding: 24px;
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  justify-content: center;
+  gap: 12px;
+  text-align: center;
+}
+.route-not-found h1, .route-not-found p { margin: 0; }
+.route-not-found p { color: var(--muted); line-height: 1.5; }
+.route-not-found a { color: var(--vsph-core-blue); font-weight: 600; text-underline-offset: 3px; }
+.route-not-found a:focus-visible { outline: 2px solid var(--vsph-core-blue); outline-offset: 3px; }

@@ -66,8 +66,19 @@ def main():
                     route.continue_()
 
             page.route("**/*", intercept)
-            page.goto(origin, wait_until="networkidle")
+            # Root replaces to the canonical route; unsupported return-to/query
+            # and hash data are discarded rather than becoming a redirect.
+            page.goto(origin + "/?returnTo=https%3A%2F%2Fexample.invalid#unsupported", wait_until="networkidle")
+            page.wait_for_url(origin + "/login")
             page.get_by_role("heading", name="Sign in to VSPH").wait_for()
+            assert page.url == origin + "/login"
+            page.goto(origin + "/login/", wait_until="networkidle")
+            page.wait_for_url(origin + "/login")
+            page.goto(origin + "/login", wait_until="networkidle")
+            page.get_by_role("heading", name="Sign in to VSPH").wait_for()
+            page.reload(wait_until="networkidle")
+            assert page.url == origin + "/login"
+            assert page.get_by_role("heading", name="Sign in to VSPH").is_visible()
             assert page.title() == "Sign in | VSPH App Portal"
             assert page.get_by_role("img", name="VSPH").evaluate("(image) => image.naturalWidth > 0")
             assert page.locator("link[rel=icon]").get_attribute("href") == "/branding/vsph-mark.svg"
@@ -202,14 +213,23 @@ def main():
             assert page.get_by_role("status").is_visible()
             assert not page.locator(".field-error").count()
             assert len(document_requests) == before_submit
-            assert page.url == origin + "/"
+            assert page.url == origin + "/login"
             assert page.evaluate("localStorage.length===0 && sessionStorage.length===0")
             assert not context.cookies()
             assert not writes, writes
             assert not external, external
             assert not errors, errors
 
+            # Unsupported paths expose a recovery surface, never the login
+            # page or a fabricated successful authentication state.
+            page.goto(origin + "/unknown-portal-page", wait_until="networkidle")
+            assert page.get_by_role("heading", name="Page not found").is_visible()
+            assert not page.get_by_role("heading", name="Sign in to VSPH").count()
             page.reload(wait_until="networkidle")
+            assert page.get_by_role("heading", name="Page not found").is_visible()
+            page.get_by_role("link", name="Go to sign-in").click()
+            page.wait_for_url(origin + "/login")
+            page.get_by_role("heading", name="Sign in to VSPH").wait_for()
             for width, height in ((1366, 768), (768, 1024), (390, 844), (320, 640)):
                 page.set_viewport_size({"width": width, "height": height})
                 page.get_by_role("heading", name="Sign in to VSPH").wait_for()
@@ -231,7 +251,7 @@ def main():
             assert not external, external
             assert not writes, writes
             browser.close()
-        print("PASS: desktop, tablet and mobile layout; VSPH artwork/fav; local password reveal/aria-controls; inline validation and recovery; ≥16px inputs/44px eye target; truthful preview feedback; contrast/focus, static panel, corners/fallback, reduced motion; zero submissions/storage/cookies/remote requests.")
+        print("PASS: canonical /login, root/slash aliases, direct reload, unknown-route recovery; desktop, tablet and mobile layout; VSPH artwork/fav; local password reveal/aria-controls; inline validation and recovery; ≥16px inputs/44px eye target; truthful preview feedback; contrast/focus, static panel, corners/fallback, reduced motion; zero submissions/storage/cookies/remote requests.")
     finally:
         server.terminate()
         server.wait(timeout=10)

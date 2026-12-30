@@ -10,7 +10,7 @@ npm ci
 npm run dev
 ```
 
-Open the local address printed by Vite (normally http://localhost:5173).
+Open **http://localhost:5173/login** (or add `/login` to the local address printed by Vite). The root path and `/login/` replace to the canonical `/login`; direct visits and reload work. Unsupported paths show a not-found page. No login query/return-to contract exists, so unsupported URL context is discarded, never followed. Production ingress is not configured by this prototype; a future host must support the static SPA entry for `/login`.
 
 ```powershell
 npm run typecheck
@@ -32,4 +32,4 @@ After building, install Python Playwright and Chromium once (`python -m pip inst
 python tests/portal_browser.py
 ```
 
-The test serves only the local built files, checks desktop/mobile layout, logo and favicon, 3:1 field-boundary contrast, keyboard focus, compensated squircle corners and circular fallback, enabled pointer hover/press and reduced motion, field-specific inline validation driven by native validity flags, correction timing, 16px input text and accessible password visibility. It also confirms there is no network submission, browser session or storage activity.
+The test serves only the local built files, checks the canonical login route, root/slash aliases, direct reload and unknown-route recovery, desktop/mobile layout, logo and favicon, 3:1 field-boundary contrast, keyboard focus, compensated squircle corners and circular fallback, enabled pointer hover/press and reduced motion, field-specific inline validation driven by native validity flags, correction timing, 16px input text and accessible password visibility. It also confirms there is no network submission, browser session or storage activity.
