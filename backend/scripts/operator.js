@@ -4,6 +4,7 @@ import { Writable } from "node:stream";
 import { connectDatabase } from "../src/db.js";
 import { normalizeEmail, validEmail, hashPassword } from "../src/security.js";
 import { destinations } from "../src/access.js";
+import { serializable,wouldLockout } from "../src/management-policy.js";
 
 const roles = new Set(["superadmin","admin","user"]);
 // Only fixed, operator-safe messages from our own input checks may be printed.
@@ -30,7 +31,7 @@ async function askPassword(email) {
     process.stdout.write("\n");
     if (password!==confirm)
       throw new OperatorInputError("The two password entries did not match. Try again; input is hidden in both prompts.");
-    if (password.length<15)
+    if (Array.from(password).length<15)
       throw new OperatorInputError("The password must be at least 15 characters long.");
     if (password.length>1024)
       throw new OperatorInputError("The password must be at most 1024 characters long.");
@@ -97,10 +98,13 @@ async function execute(db,[action,first,second,...extra]) {
   const data={sessionVersion:{increment:1}};
   if (["enable","disable"].includes(action)) data.active=action==="enable";
   if (action==="change-password") data.passwordHash=await askPassword(email);
-  await db.$transaction([
-    db.user.update({where:{id:user.id},data}),
-    db.session.deleteMany({where:{userId:user.id}}),
-  ]);
+  await db.$transaction(async tx=>{
+    const current=await tx.user.findUnique({where:{id:user.id}});
+    if(!current)throw new OperatorInputError("Portal account does not exist in this database.");
+    if(await wouldLockout(tx,current,data))throw new OperatorInputError("Cannot disable the last active, fully provisioned superadmin.");
+    await tx.user.update({where:{id:user.id},data});
+    await tx.session.deleteMany({where:{userId:user.id}});
+  },serializable);
 }
 
 if (process.argv.includes("--help")) console.log(usage);

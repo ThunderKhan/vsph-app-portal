@@ -85,7 +85,7 @@ before(async()=>{
   assert.equal(await db.application.count({where:{key:{in:["crm","lms"]}}}),2);
 });
 beforeEach(async()=>{
-  await db.$transaction([db.session.deleteMany(),db.grant.deleteMany(),db.user.deleteMany(),db.loginWindow.deleteMany()]);
+  await db.$transaction([db.session.deleteMany(),db.organization.deleteMany(),db.grant.deleteMany(),db.user.deleteMany(),db.loginWindow.deleteMany()]);
   await db.application.deleteMany({where:{key:{notIn:["crm","lms"]}}});
   await db.application.updateMany({data:{enabled:true}});
   const hash=await hashPassword(password);
@@ -291,7 +291,7 @@ async function visits(browser) {
   assert.match(r.headers.get("Cache-Control"),/no-store/);
   assert.ok(Number.isSafeInteger(r.data.user_id)&&r.data.user_id>0);
   for(const app of r.data.apps){
-    assert.deepEqual(Object.keys(app).sort(),["key","last_visited_at","name","visit_count"]);
+    assert.deepEqual(Object.keys(app).sort(),["description","key","last_visited_at","name","visit_count"]);
     assert.ok(Number.isInteger(app.visit_count)&&app.visit_count>=1);
     assert.equal(new Date(app.last_visited_at).toISOString(),app.last_visited_at);
   }
@@ -433,7 +433,7 @@ test("dashboard envelopes bind both app and visit data to the live actor across 
   const aCatalog=(await b.request(apps)).data;
   const aHistory=(await b.request(frequent)).data;
   const aCsrf=b.csrf;
-  assert.deepEqual(aCatalog,{user_id:users.user.id,apps:[{key:"lms",name:"VSPH LMS"}]});
+  assert.deepEqual(aCatalog,{user_id:users.user.id,apps:[{key:"lms",name:"VSPH LMS",description:"Learning management"}]});
   assert.equal(aHistory.user_id,users.user.id);
   assert.equal(aHistory.apps[0].visit_count,1);
 
@@ -474,7 +474,7 @@ test("optional operator-managed display name updates only the target account and
   const b=new Browser(),other=new Browser();
   const signed=await b.signIn("user",true);
   assert.equal(signed.status,200);
-  assert.deepEqual(signed.data.user,{id:users.user.id,email:users.user.email,role:"user",display_name:null});
+  assert.deepEqual(signed.data.user,{id:users.user.id,email:users.user.email,role:"user",display_name:null,must_change_password:false});
   assert.equal((await other.signIn("admin")).data.user.display_name,null);
   await db.grant.create({data:{userId:users.user.id,appKey:"lms"}});
   assert.equal((await opened(b,"lms")).status,200);
@@ -498,7 +498,7 @@ test("optional operator-managed display name updates only the target account and
   assert.equal(await db.grant.count({where:{userId:users.user.id}}),1);
   assert.equal((await db.appVisit.findUniqueOrThrow({where:{userId_appKey:{userId:users.user.id,appKey:"lms"}}})).visitCount,1);
   const session=await b.request(state);
-  assert.deepEqual(session.data.user,{id:users.user.id,email:users.user.email,role:"user",display_name:"José Test-O’Neil"});
+  assert.deepEqual(session.data.user,{id:users.user.id,email:users.user.email,role:"user",display_name:"José Test-O’Neil",must_change_password:false});
   assert.equal(b.cookies.get(config.sessionName),raw);
   assert.equal((await other.request(state)).data.user.display_name,null);
 
@@ -532,4 +532,283 @@ test("display name rejects invalid text safely, enforces maximum and never chang
   await cmd("set-name",users.user.email,boundary);
   assert.equal((await db.user.findUniqueOrThrow({where:{id:users.user.id}})).displayName,boundary);
   assert.equal((await db.user.findUniqueOrThrow({where:{id:users.admin.id}})).displayName,null);
+});
+
+const manage=prefix+"manage";
+const changePassword=prefix+"auth/change-password";
+const mutate=(browser,path,method,body)=>browser.request(manage+path,{method,...(body===undefined?{}:{body})});
+async function ownerBrowser(){
+  const b=new Browser();assert.equal((await b.signIn("superadmin")).status,200);
+  return b;
+}
+async function addOrganization(b,key="research-team"){
+  const r=await mutate(b,"/organizations","POST",{key,name:"Research Team"});
+  assert.equal(r.status,201);return r.data.organization;
+}
+async function addApplication(b,key="analysis-tool"){
+  const r=await mutate(b,"/apps","POST",{key,name:"Analysis Tool",description:"Research workspace",launch_path:`/${key}/login`});
+  assert.equal(r.status,201);return r.data.app;
+}
+
+test("management reads and mutations require the verified superadmin and CSRF, never disclose credentials",async()=>{
+  const anon=new Browser();await anon.request(state);
+  assert.equal((await anon.request(manage)).status,401);
+  assert.equal((await mutate(anon,"/organizations","POST",{key:"unauthorized",name:"Unauthorized"})).status,401);
+  for(const r of ["user","admin"]){
+    const b=new Browser();assert.equal((await b.signIn(r)).status,200);
+    await db.grant.create({data:{userId:users[r].id,appKey:"crm"}});
+    assert.equal((await b.request(manage)).status,403);
+    assert.equal((await mutate(b,"/organizations","POST",{key:"unauthorized",name:"Unauthorized"})).status,403);
+  }
+  const owner=await ownerBrowser();
+  const r=await owner.request(manage);
+  assert.equal(r.status,200);assert.equal(r.data.user_id,users.superadmin.id);
+  assert.match(r.headers.get("Cache-Control"),/no-store/);
+  assert.deepEqual(r.data.organizations,[]);
+  assert.ok(!JSON.stringify(r.data).includes("passwordHash"));
+  assert.ok(!JSON.stringify(r.data).includes("temporary_password"));
+  assert.ok(!JSON.stringify(r.data).includes(password));
+  assert.equal((await owner.request(manage+"/organizations",{method:"POST",csrf:null,body:{key:"blocked",name:"Blocked"}})).status,403);
+  assert.equal((await owner.request(manage+"/organizations",{method:"POST",sourceOrigin:"https://sibling.example.invalid",body:{key:"blocked",name:"Blocked"}})).status,403);
+  assert.equal(await db.organization.count(),0);
+  assert.equal((await mutate(owner,"/organizations","POST",{key:"bad",name:"Bad",enabled:false})).status,400);
+});
+
+test("organization links require explicit scoped grants and never change direct grants or product tenancy",async()=>{
+  const owner=await ownerBrowser();
+  const member=new Browser();await member.signIn();
+  const other=new Browser();await other.signIn("admin");
+  const org=await addOrganization(owner),otherOrg=await addOrganization(owner,"other-team");
+  const app=await addApplication(owner);
+  assert.equal(app.enabled,false);assert.equal(app.builtin,false);
+  assert.ok(!(await owner.list()).includes(app.key));
+  assert.equal((await mutate(owner,`/organizations/${org.id}/members/${users.user.id}`,"PUT")).status,204);
+  assert.equal((await mutate(owner,`/organizations/${otherOrg.id}/members/${users.admin.id}`,"PUT")).status,204);
+  assert.equal((await mutate(owner,`/organizations/${org.id}/apps/${app.key}`,"PUT")).status,204);
+  const scoped=(userId=users.user.id)=>`/organizations/${org.id}/members/${userId}/apps/${app.key}`;
+  assert.equal((await mutate(owner,scoped(),"PUT")).status,409); // disabled app
+  assert.equal((await mutate(owner,`/apps/${app.key}`,"PATCH",{enabled:true})).status,200);
+  assert.deepEqual(await member.list(),[]); // membership + availability is not an entitlement.
+  assert.equal((await opened(member,app.key)).status,404);
+  assert.equal((await mutate(owner,scoped(users.admin.id),"PUT")).status,409); // cross-org membership
+  assert.equal((await mutate(owner,scoped(),"PUT")).status,204);
+  assert.deepEqual(await member.list(),[app.key]);
+  assert.deepEqual(await other.list(),[]);
+  assert.deepEqual((await opened(member,app.key)).data,{url:"/analysis-tool/login"});
+  assert.deepEqual(await visits(member),[[app.key,1]]);
+  const view=await owner.request(manage);
+  assert.ok(view.data.grants.some(g=>g.user_id===users.user.id&&g.app_key===app.key&&g.organization_id===org.id));
+
+  assert.equal((await mutate(owner,`/organizations/${org.id}`,"PATCH",{enabled:false})).status,200);
+  assert.deepEqual(await member.list(),[]);assert.deepEqual(await visits(member),[]);
+  assert.equal((await opened(member,app.key)).status,404);
+  assert.equal((await mutate(owner,`/organizations/${org.id}`,"PATCH",{enabled:true})).status,200);
+  assert.deepEqual(await member.list(),[app.key]);assert.deepEqual(await visits(member),[[app.key,1]]);
+
+  const direct=`/users/${users.user.id}/grants/${app.key}`;
+  assert.equal((await mutate(owner,direct,"PUT")).status,204);
+  assert.equal((await mutate(owner,`/organizations/${org.id}/members/${users.user.id}`,"DELETE")).status,204);
+  assert.equal(await db.organizationGrant.count({where:{userId:users.user.id}}),0);
+  assert.deepEqual(await member.list(),[app.key]); // independent direct grant persists.
+  assert.equal((await mutate(owner,direct,"DELETE")).status,204);
+  assert.deepEqual(await member.list(),[]);
+  assert.equal((await mutate(owner,`/organizations/${org.id}/members/${users.user.id}`,"PUT")).status,204);
+  assert.deepEqual(await member.list(),[]); // no automatic grant restoration.
+  assert.equal((await mutate(owner,scoped(),"PUT")).status,204);
+  assert.equal((await mutate(owner,`/organizations/${org.id}/apps/${app.key}`,"DELETE")).status,204);
+  assert.deepEqual(await member.list(),[]);assert.equal(await db.organizationGrant.count(),0);
+  assert.equal(await db.appVisit.count({where:{userId:users.user.id,appKey:app.key}}),1);
+  assert.equal((await owner.request(manage)).data.organizations.length,2);
+});
+
+test("dynamic application registry rejects unsafe and duplicate routes and protects existing products",async()=>{
+  const owner=await ownerBrowser();
+  const base={key:"review-tool",name:"Review Tool",description:"Review workspace",launch_path:"/review-tool/login"};
+  for(const value of [
+    "//evil.invalid/login","https://evil.invalid/login","/review-tool/../login","/review-tool/%2f/login",
+    "/review-tool/login?next=https://evil.invalid","/review-tool/login#fragment","/review-tool/\\evil/login",
+    "/dashboard/login","/review-tool/admin/login","/review-tool/branding/login","/review-tool//login",
+    "/review-tool/login/","/review-tool/Login","/review-tool/notlogin","/other/login",
+  ])assert.equal((await mutate(owner,"/apps","POST",{...base,launch_path:value})).status,400);
+  for(const k of ["crm","lms","admin","portal-api","branding","licenses","recent","Upper","x"]){
+    assert.equal((await mutate(owner,"/apps","POST",{...base,key:k,launch_path:`/${k}/login`})).status,400);
+  }
+  assert.equal((await mutate(owner,"/apps","POST",{...base,enabled:true})).status,400);
+  assert.equal((await mutate(owner,"/apps","POST",{...base,name:"<b>Fake</b>"})).status,400);
+  assert.equal((await mutate(owner,"/apps","POST",base)).status,201);
+  assert.equal((await mutate(owner,"/apps","POST",base)).status,409);
+  assert.equal((await mutate(owner,"/apps/crm","PATCH",{launch_path:"/crm/changed/login"})).status,400);
+  assert.equal((await mutate(owner,"/apps/lms","PATCH",{name:"Fake LMS"})).status,400);
+  assert.deepEqual((await owner.request(launch("crm"))).data,{url:"/crm/v2/login"});
+  assert.deepEqual((await owner.request(launch("lms"))).data,{url:"/lms/login"});
+  // Even a deliberately corrupt fixture route stored by privileged SQL may not be launched.
+  await db.application.update({where:{key:base.key},data:{enabled:true,launchPath:"//evil.invalid"}});
+  assert.ok(!(await owner.list()).includes(base.key));
+  assert.equal((await opened(owner,base.key)).status,404);
+  assert.equal((await owner.request(manage)).data.apps.find(a=>a.key===base.key).launch_path,null);
+  assert.equal((await mutate(owner,`/apps/${base.key}`,"PATCH",{launch_path:"/review-tool/v2/login",enabled:true})).status,200);
+  assert.deepEqual((await opened(owner,base.key)).data,{url:"/review-tool/v2/login"});
+  assert.equal((await mutate(owner,`/apps/${base.key}`,"PATCH",{enabled:false})).status,200);
+  assert.equal((await opened(owner,base.key)).status,404);
+  assert.ok(!(await visits(owner)).some(([k])=>k===base.key));
+});
+
+test("managed account temporary password is returned once, requires restricted change and revokes all old sessions",async()=>{
+  const owner=await ownerBrowser();
+  const details={email:"new-member@example.invalid",display_name:"New Member"};
+  for(const invalidUser of [
+    {...details,email:"bad\u202ename@example.invalid"},{...details,email:"<fake>@example.invalid"},
+    {...details,display_name:"<Fake>"},{...details,role:"root"},{...details,password:"chosen"}
+  ])assert.equal((await mutate(owner,"/users","POST",invalidUser)).status,400);
+  const created=await mutate(owner,"/users","POST",details);
+  assert.equal(created.status,201);
+  const {user,temporary_password:temp}=created.data;
+  assert.equal(user.role,"user");assert.equal(user.must_change_password,true);
+  assert.equal(user.display_name,"New Member");
+  assert.ok(typeof temp==="string"&&temp.length>=24&&new Set(temp).size>=8);
+  assert.match(created.headers.get("Cache-Control"),/no-store/);
+  assert.equal((await mutate(owner,"/users","POST",details)).status,409);
+  const stored=await db.user.findUniqueOrThrow({where:{id:user.id}});
+  assert.ok(stored.passwordHash!==temp&&await verifyPassword(temp,stored.passwordHash),"Temporary secret is hashed");
+  assert.ok(!JSON.stringify((await owner.request(manage)).data).includes(temp),"Registry cannot replay temporary password");
+  assert.equal((await mutate(owner,`/users/${user.id}/grants/lms`,"PUT")).status,204);
+
+  const pending=new Browser(),pendingOther=new Browser();
+  const sign=await pending.signIn(details.email,true,{password:temp});
+  assert.equal(sign.status,200);assert.equal(sign.data.user.must_change_password,true);
+  assert.doesNotMatch(sign.setCookie.find(h=>h.startsWith(config.sessionName+"=")),/Max-Age/);
+  const expiry=(await db.session.findUniqueOrThrow({where:{digest:sessionDigest(pending.cookies.get(config.sessionName))}})).expiresAt;
+  assert.ok(expiry-Date.now()<=900000&&expiry-Date.now()>890000);
+  assert.equal((await pendingOther.signIn(details.email,false,{password:temp})).status,200);
+  for(const url of [apps,frequent,launch("lms"),manage]){
+    const response=await pending.request(url);
+    assert.deepEqual(response.data,{code:"password_change_required"});assert.equal(response.status,403);
+  }
+  assert.equal((await opened(pending,"lms")).status,403);
+  assert.equal((await mutate(pending,"/organizations","POST",{key:"blocked",name:"Blocked"})).status,403);
+  const next=randomBytes(24).toString("hex");
+  const change=body=>pending.request(changePassword,{method:"POST",body});
+  assert.equal((await change({current_password:temp,new_password:temp})).status,400);
+  assert.equal((await change({current_password:temp,new_password:"short"})).status,400);
+  assert.equal((await change({current_password:temp,new_password:next,user_id:users.admin.id})).status,400);
+  assert.equal((await change({current_password:"wrong",new_password:next})).status,401);
+  assert.equal((await pending.request(changePassword,{method:"POST",csrf:null,body:{current_password:temp,new_password:next}})).status,403);
+  assert.equal((await change({current_password:temp,new_password:next})).status,204);
+  assert.equal(await db.session.count({where:{userId:user.id}}),0);
+  assert.equal((await pendingOther.request(apps)).status,401);
+  const after=await db.user.findUniqueOrThrow({where:{id:user.id}});
+  assert.equal(after.mustChangePassword,false);
+  assert.ok(after.passwordHash!==stored.passwordHash&&await verifyPassword(next,after.passwordHash));
+  assert.equal((await new Browser().signIn(details.email,false,{password:temp})).status,401);
+  const fresh=new Browser();
+  assert.equal((await fresh.signIn(details.email,false,{password:next})).status,200);
+  assert.deepEqual(await fresh.list(),["lms"]);
+  assert.equal((await opened(fresh,"lms")).status,200);
+});
+
+test("last usable superadmin is protected including pending admins, CLI and concurrent deactivation/demotion",async()=>{
+  const owner=await ownerBrowser();
+  const created=await mutate(owner,"/users","POST",{email:"second-owner@example.invalid",display_name:"Second Owner",role:"superadmin"});
+  assert.equal(created.status,201);
+  const secondId=created.data.user.id,temp=created.data.temporary_password;
+  const currentPath=`/users/${users.superadmin.id}`;
+  assert.equal((await mutate(owner,currentPath,"PATCH",{active:false})).data.code,"last_superadmin");
+  assert.equal((await mutate(owner,currentPath,"PATCH",{role:"user"})).data.code,"last_superadmin");
+  const run=promisify(execFile);
+  await assert.rejects(()=>run(process.execPath,["scripts/operator.js","disable",users.superadmin.email],{
+    env:{...baseEnv,PORTAL_DATABASE_URL:testUrl},timeout:30000
+  }),e=>e.stderr.includes("last active, fully provisioned superadmin"));
+  const second=new Browser();
+  assert.equal((await second.signIn(created.data.user.email,false,{password:temp})).status,200);
+  assert.equal((await second.request(manage)).status,403);
+  const next=randomBytes(24).toString("hex");
+  assert.equal((await second.request(changePassword,{method:"POST",body:{current_password:temp,new_password:next}})).status,204);
+  assert.equal((await second.request(state)).data.authenticated,false);
+  assert.equal((await second.signIn(created.data.user.email,false,{password:next})).status,200);
+  assert.equal((await second.request(manage)).status,200);
+  // The two authenticated usable administrators race to remove the other's power.
+  const both=await Promise.all([
+    mutate(owner,`/users/${secondId}`,"PATCH",{active:false}),
+    mutate(second,currentPath,"PATCH",{role:"user"})
+  ]);
+  assert.ok(both.every(r=>[200,401,403,409,503].includes(r.status)));
+  assert.ok(both.filter(r=>r.status===200).length<=1);
+  assert.ok(await db.user.count({where:{role:"superadmin",active:true,mustChangePassword:false}})>=1);
+  if(both[0].status===200)assert.equal((await second.request(manage)).status,401);
+  if(both[1].status===200)assert.equal((await owner.request(manage)).status,401);
+});
+
+test("management user role changes revoke target sessions, protect identity and validate conflicts",async()=>{
+  const owner=await ownerBrowser(),member=new Browser();
+  await member.signIn();
+  const before=await db.user.findUniqueOrThrow({where:{id:users.user.id}});
+  assert.equal((await mutate(owner,`/users/${before.id}`,"PATCH",{email:"other@example.invalid"})).status,400);
+  assert.equal((await mutate(owner,`/users/${before.id}`,"PATCH",{must_change_password:false})).status,400);
+  assert.equal((await mutate(owner,`/users/${before.id}`,"PATCH",{display_name:"Renamed Member"})).status,200);
+  assert.equal((await member.request(state)).data.user.display_name,"Renamed Member");
+  assert.equal((await mutate(owner,`/users/${before.id}`,"PATCH",{role:"superadmin"})).status,200);
+  assert.equal((await member.request(manage)).status,401);
+  assert.equal((await member.request(state)).data.authenticated,false);
+  assert.equal((await member.signIn()).data.user.role,"superadmin");
+  assert.equal((await member.request(manage)).status,200);
+  assert.equal((await mutate(owner,`/users/${before.id}`,"PATCH",{role:"admin",display_name:null})).status,200);
+  assert.equal((await member.request(manage)).status,401);
+  assert.equal((await member.request(state)).data.authenticated,false);
+  assert.equal((await member.signIn()).data.user.display_name,null);
+  assert.equal((await member.request(manage)).status,403);
+  const after=await db.user.findUniqueOrThrow({where:{id:before.id}});
+  assert.equal(after.role,"admin");assert.ok(after.passwordHash===before.passwordHash);
+  const org=await addOrganization(owner);
+  assert.equal((await mutate(owner,"/organizations","POST",{key:org.key,name:"Duplicate"})).status,409);
+  assert.equal((await mutate(owner,`/organizations/${org.id}`,"PATCH",{key:"changed"})).status,400);
+});
+
+test("concurrent temporary password changes cannot leave two passwords or old pending sessions valid",async()=>{
+  const owner=await ownerBrowser();
+  const created=await mutate(owner,"/users","POST",{email:"temp-race@example.invalid",display_name:"Temp Race"});
+  assert.equal(created.status,201);
+  const temp=created.data.temporary_password,u=created.data.user;
+  const first=new Browser(),second=new Browser();
+  assert.equal((await first.signIn(u.email,false,{password:temp})).status,200);
+  assert.equal((await second.signIn(u.email,false,{password:temp})).status,200);
+  const replacements=[randomBytes(24).toString("hex"),randomBytes(24).toString("hex")];
+  const attempts=await Promise.all([first,second].map((b,i)=>b.request(changePassword,{method:"POST",
+    body:{current_password:temp,new_password:replacements[i]}})));
+  assert.ok(attempts.every(r=>[204,401,503].includes(r.status)));
+  const successes=attempts.filter(r=>r.status===204);
+  assert.equal(successes.length,1);
+  const winner=attempts.findIndex(r=>r.status===204);
+  const current=await db.user.findUniqueOrThrow({where:{id:u.id}});
+  assert.equal(current.mustChangePassword,false);
+  assert.ok(await verifyPassword(replacements[winner],current.passwordHash));
+  assert.ok(!await verifyPassword(replacements[1-winner],current.passwordHash));
+  assert.ok(!await verifyPassword(temp,current.passwordHash));
+  assert.equal(await db.session.count({where:{userId:u.id}}),0);
+  assert.equal((await first.request(apps)).status,401);
+  assert.equal((await second.request(apps)).status,401);
+});
+
+test("concurrent organization membership revoke and scoped grant cannot leave orphan access",async()=>{
+  const first=await ownerBrowser(),second=await ownerBrowser(),member=new Browser();
+  await member.signIn();
+  const o=await addOrganization(first);
+  const app=await addApplication(first);
+  await mutate(first,`/apps/${app.key}`,"PATCH",{enabled:true});
+  const membershipPath=`/organizations/${o.id}/members/${users.user.id}`;
+  const grantPath=membershipPath+`/apps/${app.key}`;
+  const direct=`/users/${users.user.id}/grants/${app.key}`;
+  assert.equal((await mutate(first,membershipPath,"PUT")).status,204);
+  assert.equal((await mutate(first,`/organizations/${o.id}/apps/${app.key}`,"PUT")).status,204);
+  assert.equal((await mutate(first,direct,"PUT")).status,204);
+  const [grant,remove]=await Promise.all([
+    mutate(first,grantPath,"PUT"),mutate(second,membershipPath,"DELETE")
+  ]);
+  assert.ok([204,409,503].includes(grant.status));
+  assert.ok([204,503].includes(remove.status));
+  if(remove.status!==204)assert.equal((await mutate(second,membershipPath,"DELETE")).status,204);
+  assert.equal(await db.organizationMembership.count({where:{organizationId:o.id,userId:users.user.id}}),0);
+  assert.equal(await db.organizationGrant.count({where:{organizationId:o.id,userId:users.user.id}}),0);
+  assert.deepEqual(await member.list(),[app.key]);
+  assert.equal((await mutate(first,direct,"DELETE")).status,204);
+  assert.deepEqual(await member.list(),[]);
 });

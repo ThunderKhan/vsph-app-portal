@@ -22,7 +22,20 @@ npm run operator -- create learner@example.test user
 npm run operator -- grant learner@example.test lms
 ~~~
 
-Operator commands also include revoke, disable, enable, revoke-sessions, change-password, enable-app, disable-app, cleanup. Use npm run operator -- --help. Reserved admin has no implicit grants; explicit assignments if appropriate. Superadmin sees all active registered apps. Operator-only commands; no public user-management endpoints.
+Operator commands also include revoke, disable, enable, revoke-sessions, change-password, enable-app, disable-app, cleanup. Use npm run operator -- --help. Reserved admin has no implicit grants; explicit assignments if appropriate. Superadmin sees all active registered apps. Trusted operator commands remain available for bootstrap/recovery; fully activated superadmins may use authenticated Administration. No public role/grant-management or automated email.
+
+### Update an existing local installation
+
+Stop the backend/frontend; switch to the reviewed branch. Keep the original MariaDB container/database, PORTAL_DATABASE_URL and PORTAL_SECRET_KEY; no new container/account or password reset. In the same configured backend terminal:
+
+~~~powershell
+npm ci
+npm run build
+npm run migrate
+npm start
+~~~
+
+In the frontend terminal: `npm ci`, `npm run dev`. Sign in with your existing superadmin credentials and open Administration. Existing accounts are not forced into the first-password-change state by migration. Test new accounts with synthetic details. A newly created portal user receives a generated temporary password in the successful UI result; share intentionally and securely, no automatic email. Do not record the secret in screenshots, logs or reports. See [management contract](15_MANAGEMENT_CONTRACT.md).
 
 ## Actual verification prerequisites
 

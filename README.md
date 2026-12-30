@@ -36,3 +36,7 @@ Follow the isolated backend migration/HTTP test instructions in [backend/README.
 See [AGENTS.md](AGENTS.md), [ENGINEERING.md](ENGINEERING.md), [state](STATE.md), the [auth/access contract](docs/08_AUTH_ACCESS_CONTRACT.md) and [ticket tracker](docs/tickets/README.md).
 
 To update an existing local portal, follow the [backend migration instructions](backend/README.md) using the same database and secret. An authorized local operator can set an existing account’s display name with `node scripts/operator.js set-name EMAIL "Display Name"`; no database or account recreation is needed.
+
+## Superadmin management (TCT-006)
+
+Fully activated superadmins have Administration → Organizations (`/admin`), Applications (`/admin/applications`), Users (`/admin/users`) and Access (`/admin/access`). Organizations and their available apps do not automatically grant a user access. Grant an individual app directly or explicitly within an applicable organization. Creation of a portal user returns a generated temporary password once; no email is sent. They must change it at `/change-password` and sign in again. Existing local users and grants survive migration; follow [existing-install upgrade instructions](docs/13_OPERATIONS.md) with the same database and secret. See [management contract](docs/15_MANAGEMENT_CONTRACT.md). This does not create CRM/LMS accounts or tenants, establish SSO, or deploy a product.

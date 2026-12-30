@@ -65,11 +65,12 @@ function FieldError({ field, message }: { field: Field; message?: string }) {
 type LoginProps = {
   checking: boolean
   connectionError: string | null
+  notice?: string | null
   onRetry: () => void
   onSignIn: (credentials: SignInCredentials) => Promise<SignInResult>
 }
 
-function SignInForm({ checking, connectionError, onRetry, onSignIn }: LoginProps) {
+function SignInForm({ checking, connectionError, notice, onRetry, onSignIn }: LoginProps) {
   const [showPassword, setShowPassword] = useState(false)
   const [rememberMe, setRememberMe] = useState(false)
   const [pending, setPending] = useState(false)
@@ -173,6 +174,7 @@ function SignInForm({ checking, connectionError, onRetry, onSignIn }: LoginProps
 
       <button className="primary-action" type="submit" disabled={disabled}>{pending ? 'Signing in…' : 'Sign in'}</button>
 
+      {notice && !checking && !connectionError && !failure && <p className="form-notice" role="status">{notice}</p>}
       {checking && <p className="form-status" role="status">Checking your session…</p>}
       {connectionError && <div className="form-status" role="alert">{connectionError} <button className="text-action" type="button" onClick={onRetry}>Try again</button></div>}
       {failure && !connectionError && <p className="form-status" role="alert">{failure}</p>}

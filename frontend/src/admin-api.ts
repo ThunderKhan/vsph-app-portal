@@ -1,0 +1,121 @@
+import { isLaunchDestination, isRegistryKey, PortalActorMismatchError, PortalApiError, request, type PortalRole } from './portal-api'
+
+export type ManagedUser = { id: number; email: string; display_name: string | null; role: PortalRole; active: boolean; must_change_password: boolean }
+export type Organization = { id: number; key: string; name: string; enabled: boolean }
+export type ManagedApp = { key: string; name: string; description: string; launch_path: string | null; enabled: boolean; builtin: boolean }
+export type Membership = { organization_id: number; user_id: number }
+export type OrganizationApp = { organization_id: number; app_key: string }
+export type AppGrant = { user_id: number; app_key: string; organization_id: number | null }
+export type ManagementSnapshot = { user_id: number; users: ManagedUser[]; organizations: Organization[]; apps: ManagedApp[]; memberships: Membership[]; organization_apps: OrganizationApp[]; grants: AppGrant[] }
+
+export type ManagementAction =
+  | { kind: 'createUser'; data: { email: string; display_name: string; role: PortalRole } }
+  | { kind: 'updateUser'; id: number; data: { display_name?: string | null; role?: PortalRole; active?: boolean } }
+  | { kind: 'createOrganization'; data: { key: string; name: string } }
+  | { kind: 'updateOrganization'; id: number; data: { name?: string; enabled?: boolean } }
+  | { kind: 'createApp'; data: { key: string; name: string; description: string; launch_path: string } }
+  | { kind: 'updateApp'; key: string; data: { name?: string; description?: string; launch_path?: string; enabled?: boolean } }
+  | { kind: 'membership'; orgId: number; userId: number; add: boolean }
+  | { kind: 'organizationApp'; orgId: number; appKey: string; add: boolean }
+  | { kind: 'directGrant'; userId: number; appKey: string; add: boolean }
+  | { kind: 'organizationGrant'; orgId: number; userId: number; appKey: string; add: boolean }
+export type ManagementResult = { kind: 'done' } | { kind: 'createdUser'; user: ManagedUser; temporaryPassword: string }
+
+function record(value: unknown): Record<string, unknown> {
+  if (typeof value !== 'object' || value === null || Array.isArray(value)) throw new Error('Invalid management response')
+  return value as Record<string, unknown>
+}
+function id(value: unknown): number {
+  if (typeof value !== 'number' || !Number.isSafeInteger(value) || value < 1) throw new Error('Invalid management response')
+  return value
+}
+function str(value: unknown, max: number, empty = false): string {
+  if (typeof value !== 'string' || Array.from(value).length > max || (!empty && !value.trim())) throw new Error('Invalid management response')
+  return value
+}
+function bool(value: unknown): boolean {
+  if (typeof value !== 'boolean') throw new Error('Invalid management response')
+  return value
+}
+function parseRole(value: unknown): PortalRole {
+  if (value !== 'superadmin' && value !== 'admin' && value !== 'user') throw new Error('Invalid management response')
+  return value
+}
+function key(value: unknown): string {
+  if (typeof value !== 'string' || !isRegistryKey(value)) throw new Error('Invalid management response')
+  return value
+}
+function appIdentifier(value: unknown): string {
+  return str(value,64)
+}
+function items<T>(value: unknown, parse: (item: unknown) => T): T[] {
+  if (!Array.isArray(value)) throw new Error('Invalid management response')
+  return value.map(parse)
+}
+function user(value: unknown): ManagedUser {
+  const r = record(value)
+  return { id: id(r.id), email: str(r.email,254), display_name: r.display_name === null ? null : str(r.display_name,100), role: parseRole(r.role), active: bool(r.active), must_change_password: bool(r.must_change_password) }
+}
+function organization(value: unknown): Organization {
+  const r = record(value)
+  return {id:id(r.id),key:key(r.key),name:str(r.name,80),enabled:bool(r.enabled)}
+}
+function app(value: unknown): ManagedApp {
+  const r = record(value), k = appIdentifier(r.key), path = r.launch_path === null ? null : str(r.launch_path,200), builtin = bool(r.builtin), enabled = bool(r.enabled)
+  if (builtin !== (k === 'crm' || k === 'lms') || (path !== null && !isLaunchDestination(k,path)) || (path === null && builtin)) throw new Error('Invalid management application')
+  return {key:k,name:str(r.name,80),description:str(r.description,240,true),launch_path:path,enabled,builtin}
+}
+export async function getManagement(expectedUserId: number, signal?: AbortSignal): Promise<ManagementSnapshot> {
+  const response = await request('/portal-api/manage', { signal }), data = record(await response.json())
+  if (id(data.user_id) !== expectedUserId) throw new PortalActorMismatchError()
+  const users = items(data.users,user), organizations = items(data.organizations,organization), apps = items(data.apps,app)
+  const memberships = items(data.memberships,value=>{const r=record(value);return {organization_id:id(r.organization_id),user_id:id(r.user_id)}})
+  const organization_apps = items(data.organization_apps,value=>{const r=record(value);return {organization_id:id(r.organization_id),app_key:appIdentifier(r.app_key)}})
+  const grants = items(data.grants,value=>{const r=record(value);return {user_id:id(r.user_id),app_key:appIdentifier(r.app_key),organization_id:r.organization_id===null?null:id(r.organization_id)}})
+  const u = new Set(users.map(x=>x.id)), o = new Set(organizations.map(x=>x.id)), a = new Set(apps.map(x=>x.key))
+  if (u.size!==users.length || o.size!==organizations.length || a.size!==apps.length ||
+      !users.some(x=>x.id===expectedUserId && x.active && x.role==='superadmin' && !x.must_change_password) ||
+      memberships.some(x=>!u.has(x.user_id)||!o.has(x.organization_id)) || organization_apps.some(x=>!o.has(x.organization_id)||!a.has(x.app_key)) ||
+      grants.some(x=>!u.has(x.user_id)||!a.has(x.app_key)||(x.organization_id!==null&&!o.has(x.organization_id)))) throw new Error('Invalid management response')
+  return {user_id:expectedUserId,users,organizations,apps,memberships,organization_apps,grants}
+}
+
+export async function performManagement(action: ManagementAction, token: string): Promise<ManagementResult> {
+  let path: string, method: 'POST' | 'PATCH' | 'PUT' | 'DELETE', data: object | undefined
+  const appKey = (value: string) => encodeURIComponent(key(value))
+  switch(action.kind) {
+    case 'createUser': path='/users';method='POST';data=action.data;break
+    case 'updateUser': path=`/users/${id(action.id)}`;method='PATCH';data=action.data;break
+    case 'createOrganization': path='/organizations';method='POST';data=action.data;break
+    case 'updateOrganization': path=`/organizations/${id(action.id)}`;method='PATCH';data=action.data;break
+    case 'createApp': path='/apps';method='POST';data=action.data;break
+    case 'updateApp': path=`/apps/${appKey(action.key)}`;method='PATCH';data=action.data;break
+    case 'membership': path=`/organizations/${id(action.orgId)}/members/${id(action.userId)}`;method=action.add?'PUT':'DELETE';break
+    case 'organizationApp': path=`/organizations/${id(action.orgId)}/apps/${appKey(action.appKey)}`;method=action.add?'PUT':'DELETE';break
+    case 'directGrant': path=`/users/${id(action.userId)}/grants/${appKey(action.appKey)}`;method=action.add?'PUT':'DELETE';break
+    case 'organizationGrant': path=`/organizations/${id(action.orgId)}/members/${id(action.userId)}/apps/${appKey(action.appKey)}`;method=action.add?'PUT':'DELETE';break
+  }
+  const response = await request('/portal-api/manage'+path,{method,headers:{'X-CSRFToken':token,...(data?{'Content-Type':'application/json'}:{})},...(data?{body:JSON.stringify(data)}:{})})
+  if (action.kind==='createUser') {
+    if (response.status!==201) throw new Error('Unconfirmed user creation')
+    const result=record(await response.json()), created=user(result.user)
+    if (!created.must_change_password || !created.active) throw new Error('Invalid newly created user')
+    // Never expose an untrusted/raw API body or put temporary credentials into
+    // global state, logs, URLs, or persistent storage.
+    return {kind:'createdUser',user:created,temporaryPassword:str(result.temporary_password,256)}
+  }
+  if ((method==='POST'&&response.status!==201)||(method==='PATCH'&&response.status!==200)||((method==='PUT'||method==='DELETE')&&response.status!==204)) throw new Error('Unconfirmed management action')
+  return {kind:'done'}
+}
+
+export function managementError(error: unknown): string {
+  if (error instanceof PortalApiError) {
+    if (error.code==='last_superadmin') return 'Keep at least one active super admin who has completed the required password change.'
+    if (error.status===409) return 'That entry already exists or changed. Refresh the list and try again.'
+    if (error.status===400) return 'Check the entered details and try again.'
+    if (error.status===403||error.status===401) return 'Your authorization changed. Sign in again if needed.'
+    if (error.status===404) return 'This entry is no longer available. Refresh the list.'
+    if (error.status===429) return 'Too many attempts. Wait a moment and try again.'
+  }
+  return 'Couldn’t complete this action. Refresh the list before trying again.'
+}

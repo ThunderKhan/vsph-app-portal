@@ -1,6 +1,6 @@
 # VSPH App Portal — Documentation Index
 
-**Planning baseline:** 2026-12-30. Confirmed direction: branded portal for permitted CRM/LMS links; authentication/access baseline, dashboard TCT-005 now directed. Subsequent specifications outside that scope remain proposals. Existing LMS and CRM are independent systems.
+**Planning baseline:** 2026-12-30. Confirmed direction: branded portal for permitted CRM/LMS links; authentication/access baseline, dashboard TCT-005 and superadmin management TCT-006 are directed. Subsequent specifications outside that scope remain proposals. Existing LMS and CRM are independent systems.
 
 | Document | Purpose |
 | --- | --- |
@@ -16,6 +16,7 @@
 | [12_SECURITY](12_SECURITY.md) | Threat model |
 | [13_OPERATIONS](13_OPERATIONS.md) | Local setup/release restrictions |
 | [14_DECISIONS](14_DECISIONS.md) | Confirmed choices vs open design |
+| [15_MANAGEMENT_CONTRACT](15_MANAGEMENT_CONTRACT.md) | Superadmin management, organizations, app registry, explicit grants and first password change |
 | [GLOSSARY](GLOSSARY.md) | Vocabulary |
 | [Agent infrastructure](AGENT_INFRASTRUCTURE.md) | Skill provenance |
 | [Ticket tracker](tickets/README.md) | TCT workflow/backlog |

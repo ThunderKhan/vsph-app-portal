@@ -1,14 +1,27 @@
 export type PortalRole = 'superadmin' | 'admin' | 'user'
 
-export type PortalUser = { id: number; email: string; role: PortalRole; display_name: string | null }
+export type PortalUser = { id: number; email: string; role: PortalRole; display_name: string | null; must_change_password: boolean }
 export type AnonymousSession = { authenticated: false; user: null; csrf_token: string }
 export type AuthenticatedSession = { authenticated: true; user: PortalUser; csrf_token: string }
 export type PortalSession = AnonymousSession | AuthenticatedSession
-export type PortalApp = { key: string; name: string }
+export type PortalApp = { key: string; name: string; description: string }
 export type FrequentApp = PortalApp & { visit_count: number; last_visited_at: string }
 export type SignInCredentials = { email: string; password: string; remember_me: boolean }
 export type SignInResult = { ok: true } | { ok: false; message: string }
-export type LaunchDestination = '/lms/login' | '/crm/v2/login'
+export type LaunchDestination = `/${string}/login`
+export const KEY_PATTERN = '[a-z][a-z0-9-]{1,63}'
+const reserved = new Set(['admin','api','portal-api','dashboard','login','logout','apps','profile','change-password','auth','assets','static','vite','src','public','health','preview','management','manage','settings','favicon','robots','sitemap','recent','branding','licenses'])
+const keyPattern = new RegExp(`^${KEY_PATTERN}$`)
+export function isRegistryKey(key: string): boolean { return keyPattern.test(key) }
+export function isDynamicAppKey(key: string): boolean { return isRegistryKey(key) && !reserved.has(key) && key !== 'crm' && key !== 'lms' }
+export function isLaunchDestination(key: string, value: unknown): value is LaunchDestination {
+  if (key === 'crm') return value === '/crm/v2/login'
+  if (key === 'lms') return value === '/lms/login'
+  if (!isDynamicAppKey(key) || typeof value !== 'string' || value.length > 200) return false
+  const parts = value.split('/')
+  return parts.length >= 3 && parts[0] === '' && parts[1] === key && parts.at(-1) === 'login' &&
+    parts.slice(2,-1).every(part => /^[a-z0-9][a-z0-9-]{0,63}$/.test(part) && !reserved.has(part) && part !== 'crm' && part !== 'lms')
+}
 
 export class PortalApiError extends Error {
   constructor(readonly status: number, readonly code: string) {
@@ -39,14 +52,14 @@ function parseSession(value: unknown): PortalSession {
   }
   if (value.authenticated === true && record(value.user) &&
       typeof value.user.id === 'number' && Number.isSafeInteger(value.user.id) && value.user.id > 0 &&
-      typeof value.user.email === 'string' && value.user.email.length > 0 && role(value.user.role) &&
+      typeof value.user.email === 'string' && value.user.email.length > 0 && role(value.user.role) && typeof value.user.must_change_password === 'boolean' &&
       (value.user.display_name === null || (typeof value.user.display_name === 'string' && value.user.display_name.trim().length > 0))) {
-    return { authenticated: true, user: { id: value.user.id, email: value.user.email, role: value.user.role, display_name: value.user.display_name }, csrf_token: value.csrf_token }
+    return { authenticated: true, user: { id: value.user.id, email: value.user.email, role: value.user.role, display_name: value.user.display_name, must_change_password: value.user.must_change_password }, csrf_token: value.csrf_token }
   }
   throw new Error('Invalid session response')
 }
 
-async function request(path: string, init: RequestInit = {}): Promise<Response> {
+export async function request(path: string, init: RequestInit = {}): Promise<Response> {
   const response = await fetch(path, {
     ...init,
     credentials: 'same-origin',
@@ -89,6 +102,14 @@ export async function signOut(token: string): Promise<void> {
   if (response.status !== 204) throw new Error('Unconfirmed sign-out')
 }
 
+export async function changePassword(current_password: string, new_password: string, token: string): Promise<void> {
+  const response = await request('/portal-api/auth/change-password', {
+    method: 'POST', headers: { 'Content-Type': 'application/json', 'X-CSRFToken': token },
+    body: JSON.stringify({ current_password, new_password }),
+  })
+  if (response.status !== 204) throw new Error('Unconfirmed password change')
+}
+
 export async function getApps(expectedUserId: number, signal?: AbortSignal): Promise<PortalApp[]> {
   const response = await request('/portal-api/apps', { signal })
   const value: unknown = await response.json()
@@ -97,10 +118,10 @@ export async function getApps(expectedUserId: number, signal?: AbortSignal): Pro
   const result: PortalApp[] = []
   const keys = new Set<string>()
   for (const app of value.apps) {
-    if (!record(app) || typeof app.key !== 'string' || !/^[a-zA-Z0-9_-]{1,64}$/.test(app.key) ||
-        typeof app.name !== 'string' || !app.name.trim() || keys.has(app.key)) throw new Error('Invalid application response')
+    if (!record(app) || typeof app.key !== 'string' || !(app.key === 'crm' || app.key === 'lms' || isDynamicAppKey(app.key)) ||
+        typeof app.name !== 'string' || !app.name.trim() || typeof app.description !== 'string' || Array.from(app.description).length > 240 || keys.has(app.key)) throw new Error('Invalid application response')
     keys.add(app.key)
-    result.push({ key: app.key, name: app.name })
+    result.push({ key: app.key, name: app.name, description: app.description })
   }
   return result
 }
@@ -113,12 +134,12 @@ export async function getFrequentApps(expectedUserId: number, signal?: AbortSign
   const keys = new Set<string>()
   const result: FrequentApp[] = []
   for (const app of value.apps) {
-    if (!record(app) || typeof app.key !== 'string' || !/^[a-zA-Z0-9_-]{1,64}$/.test(app.key) ||
-        typeof app.name !== 'string' || !app.name.trim() || keys.has(app.key) ||
+    if (!record(app) || typeof app.key !== 'string' || !(app.key === 'crm' || app.key === 'lms' || isDynamicAppKey(app.key)) ||
+        typeof app.name !== 'string' || !app.name.trim() || typeof app.description !== 'string' || Array.from(app.description).length > 240 || keys.has(app.key) ||
         typeof app.visit_count !== 'number' || !Number.isSafeInteger(app.visit_count) || app.visit_count < 1 ||
         typeof app.last_visited_at !== 'string' || !Number.isFinite(Date.parse(app.last_visited_at))) throw new Error('Invalid application history response')
     keys.add(app.key)
-    result.push({ key: app.key, name: app.name, visit_count: app.visit_count, last_visited_at: app.last_visited_at })
+    result.push({ key: app.key, name: app.name, description: app.description, visit_count: app.visit_count, last_visited_at: app.last_visited_at })
   }
   return result
 }
@@ -128,12 +149,12 @@ export async function launchApp(key: string, token: string): Promise<LaunchDesti
     method: 'POST', headers: { 'X-CSRFToken': token },
   })
   const value: unknown = await response.json()
-  if (!record(value) || (value.url !== '/lms/login' && value.url !== '/crm/v2/login')) throw new Error('Unapproved launch destination')
+  if (!record(value) || !isLaunchDestination(key, value.url)) throw new Error('Unapproved launch destination')
   return value.url
 }
 
 export function isExpired(error: unknown): boolean {
-  return error instanceof PortalApiError && error.status === 401
+  return error instanceof PortalApiError && (error.status === 401 || (error.status === 403 && error.code === 'password_change_required'))
 }
 
 export function signInError(error: unknown): string {

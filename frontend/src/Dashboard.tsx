@@ -1,7 +1,7 @@
 import { Component, lazy, Suspense, useCallback, useEffect, useId, useRef, useState, type FormEvent, type KeyboardEvent, type MouseEvent, type ReactNode, type RefObject } from 'react'
 import { getApps, getFrequentApps, getSession, isExpired, launchApp, PortalActorMismatchError, PortalApiError, signOut } from './portal-api'
 import type { AuthenticatedSession, FrequentApp, PortalApp, PortalSession } from './portal-api'
-import { type DashboardRoute } from './portal-routes'
+import { isAdminRoute, type DashboardRoute } from './portal-routes'
 import { SidebarIcon } from '@phosphor-icons/react/Sidebar'
 import { SidebarSimpleIcon } from '@phosphor-icons/react/SidebarSimple'
 import { HouseIcon } from '@phosphor-icons/react/House'
@@ -14,6 +14,8 @@ import { SignOutIcon } from '@phosphor-icons/react/SignOut'
 import { ArrowRightIcon } from '@phosphor-icons/react/ArrowRight'
 import { XIcon } from '@phosphor-icons/react/X'
 import { GearSixIcon } from '@phosphor-icons/react/GearSix'
+import { ShieldCheckIcon } from '@phosphor-icons/react/ShieldCheck'
+import Administration from './Administration'
 
 // Keep the substantial avatar definition off the public login bundle.
 const GeneratedAccountAvatar = lazy(() => import('./AccountAvatar'))
@@ -45,6 +47,7 @@ const icons = {
   arrow: ArrowRightIcon,
   close: XIcon,
   settings: GearSixIcon,
+  administration: ShieldCheckIcon,
 } as const
 
 type IconName = keyof typeof icons
@@ -54,15 +57,14 @@ function Icon({ name, className, active = false }: { name: IconName; className?:
   return <Glyph size={24} weight={weight} color="currentColor" aria-hidden="true" focusable="false" className={className} data-icon-weight={weight} />
 }
 
-const marks: Record<string, string> = { crm: '/branding/vsph-crm-app.svg', lms: '/branding/vsph-lms-app.svg' }
-const descriptions: Record<string, string> = { crm: 'Customer management', lms: 'Learning management' }
+const marks = new Map([['crm','/branding/vsph-crm-app.svg'],['lms','/branding/vsph-lms-app.svg']])
 function AppMark({ app, className = '' }: { app: PortalApp; className?: string }) {
-  const mark = marks[app.key]
+  const mark = marks.get(app.key)
   return mark ? <img className={`dashboard-app-mark ${className}`} src={mark} alt="" width="64" height="64" /> : <span className={`dashboard-app-mark dashboard-app-mark-fallback ${className}`} aria-hidden="true"><Icon name="grid" /></span>
 }
 
 function samePrincipal(first: AuthenticatedSession, second: PortalSession): second is AuthenticatedSession {
-  return second.authenticated && first.user.id === second.user.id && first.user.email === second.user.email && first.user.role === second.user.role && first.user.display_name === second.user.display_name && first.csrf_token === second.csrf_token
+  return second.authenticated && first.user.id === second.user.id && first.user.email === second.user.email && first.user.role === second.user.role && first.user.display_name === second.user.display_name && first.user.must_change_password === second.user.must_change_password && first.csrf_token === second.csrf_token
 }
 
 type HistoryState = { kind: 'error' } | { kind: 'ready'; apps: FrequentApp[] }
@@ -178,9 +180,9 @@ function SectionHeader({ title, children }: { title: string; children?: ReactNod
 
 function AppCard({ app, busy, active, launch }: { app: PortalApp; busy: boolean; active: boolean; launch: (key: string) => void }) {
   const descriptionId = useId()
-  return <button type="button" className="dashboard-app-card dashboard-interactive-card" disabled={busy} onClick={() => launch(app.key)} aria-label={`Open ${app.name}`} aria-describedby={descriptions[app.key] ? descriptionId : undefined}>
+  return <button type="button" className="dashboard-app-card dashboard-interactive-card" disabled={busy} onClick={() => launch(app.key)} aria-label={`Open ${app.name}`} aria-describedby={app.description ? descriptionId : undefined}>
     <span className="dashboard-app-cover"><AppMark app={app} /></span>
-    <span className="dashboard-app-copy"><span className="dashboard-app-name">{active ? `Opening ${app.name}…` : app.name}</span>{descriptions[app.key] && <span id={descriptionId} className="dashboard-app-description">{descriptions[app.key]}</span>}</span>
+    <span className="dashboard-app-copy"><span className="dashboard-app-name">{active ? `Opening ${app.name}…` : app.name}</span>{app.description && <span id={descriptionId} className="dashboard-app-description">{app.description}</span>}</span>
   </button>
 }
 function HistoryCard({ app, busy, launch }: { app: FrequentApp; busy: boolean; launch: (key: string) => void }) {
@@ -322,7 +324,7 @@ export default function Dashboard({ session, route, onNavigate, refreshSession, 
   }, [isCollapsed])
   useEffect(() => {
     function key(event: globalThis.KeyboardEvent) {
-      if (event.defaultPrevented || event.repeat) return
+      if (event.defaultPrevented || event.repeat || document.querySelector('dialog[open]')) return
       if (event.ctrlKey && !event.altKey && !event.metaKey && event.shiftKey && event.key.toLowerCase() === 's') { event.preventDefault(); toggleSidebar(); return }
       if (((event.ctrlKey && !event.metaKey) || (applePlatform && event.metaKey && !event.ctrlKey)) && !event.altKey && !event.shiftKey && event.key.toLowerCase() === 'k') { event.preventDefault(); openSearch(); return }
       if (!narrow || !mobileOpen) return
@@ -369,7 +371,7 @@ export default function Dashboard({ session, route, onNavigate, refreshSession, 
   }
 
   const authorized = catalog.kind === 'ready' && busy !== 'logout' ? catalog.apps : []
-  const matches = authorized.filter(app => `${app.name} ${app.key} ${descriptions[app.key] ?? ''}`.toLowerCase().includes(query.trim().toLowerCase()))
+  const matches = authorized.filter(app => `${app.name} ${app.key} ${app.description ?? ''}`.toLowerCase().includes(query.trim().toLowerCase()))
   const history = catalog.kind === 'ready' && busy !== 'logout' ? catalog.history : null
   const recent = history?.kind === 'ready' ? [...history.apps].sort((a,b) => Date.parse(b.last_visited_at) - Date.parse(a.last_visited_at) || a.key.localeCompare(b.key)) : []
   const isBusy = busy !== null
@@ -406,7 +408,10 @@ export default function Dashboard({ session, route, onNavigate, refreshSession, 
           : <AppSearch query={query} setQuery={setQuery} matches={matches} catalogKind={catalog.kind} busy={isBusy} showAll={() => go('/apps', true)} launch={key => void launch(key)} field={searchInput} retry={reload} searchModifier={searchModifier} />}
       </div>
       <nav className="dashboard-nav-scroll" aria-label="Main navigation">
-        <div className="dashboard-nav-appgroup dashboard-general-group"><p className="dashboard-nav-heading dashboard-general-heading"><span className="dashboard-heading-label">General</span><span className="dashboard-general-divider" aria-hidden="true" /></p><ul className="dashboard-nav-group">{navigation.map(item => <li key={item.route}><a href={item.route} className="dashboard-nav-row" aria-current={route === item.route ? 'page' : undefined} aria-label={item.name} title={isCollapsed ? item.name : undefined} onClick={event => localNavigation(event, () => go(item.route))}><Icon name={item.icon} active={route === item.route} /><span className="dashboard-nav-label">{item.name}</span></a></li>)}</ul></div>
+        <div className="dashboard-nav-appgroup dashboard-general-group"><p className="dashboard-nav-heading dashboard-general-heading"><span className="dashboard-heading-label">General</span><span className="dashboard-general-divider" aria-hidden="true" /></p><ul className="dashboard-nav-group">{[...navigation,...(session.user.role==='superadmin'?[{route:'/admin',name:'Administration',icon:'administration'} as const]:[])].map(item => {
+          const active=route===item.route || (item.route==='/admin' && isAdminRoute(route))
+          return <li key={item.route}><a href={item.route} className="dashboard-nav-row" aria-current={active?'page':undefined} aria-label={item.name} title={isCollapsed ? item.name : undefined} onClick={event => localNavigation(event, () => go(item.route))}><Icon name={item.icon} active={active} /><span className="dashboard-nav-label">{item.name}</span></a></li>
+        })}</ul></div>
         {authorized.length > 0 && <div className="dashboard-nav-applications" inert={isCollapsed} aria-hidden={isCollapsed || undefined}><div className="dashboard-nav-appgroup dashboard-applications-inner"><p className="dashboard-nav-heading">Applications</p><ul className="dashboard-nav-group">{authorized.map(app => <li key={app.key}>
           <button type="button" className="dashboard-nav-row dashboard-nav-app" disabled={isBusy} aria-label={`Open ${app.name}`} title={isCollapsed ? app.name : undefined} onClick={() => void launch(app.key)}><AppMark app={app} /><span className="dashboard-nav-label">{app.name}</span><Icon name="chevron" className="dashboard-nav-trailing" /></button>
         </li>)}</ul></div></div>}
@@ -420,7 +425,7 @@ export default function Dashboard({ session, route, onNavigate, refreshSession, 
         <Welcome go={() => go('/apps')} />
         <section className="dashboard-section" aria-label="Your apps"><SectionHeader title="Your apps"><a className="dashboard-show-all" href="/apps" onClick={event => localNavigation(event, () => go('/apps'))}>Show all <span className="dashboard-show-all-icon"><Icon name="chevron" /></span></a></SectionHeader>{appBody(authorized)}</section>
         <section className="dashboard-section" aria-label="Frequently visited"><SectionHeader title="Frequently visited" />{historyBody(history?.kind === 'ready' ? history.apps : [])}</section>
-      </> : route === '/apps' ? <section className="dashboard-page" aria-labelledby="all-apps-heading"><h1 id="all-apps-heading">All apps</h1><div className="dashboard-filter-bar"><p className="dashboard-page-description">{query.trim() ? `Results for “${query.trim()}”` : 'Each app has its own sign-in.'}</p>{query.trim() && <button type="button" className="text-action" onClick={() => { setQuery(''); setFocusRevision(value => value + 1) }}>Clear search</button>}</div>{appBody(matches, Boolean(query.trim()))}</section> : route === '/recent' ? <section className="dashboard-page" aria-labelledby="recent-heading"><h1 id="recent-heading">Recent</h1><p className="dashboard-page-description">Apps you have opened through this portal, most recent first.</p>{historyBody(recent)}</section> : route === '/settings' ? <Settings searchModifier={searchModifier} /> : <Profile session={session} />)}
+      </> : route === '/apps' ? <section className="dashboard-page" aria-labelledby="all-apps-heading"><h1 id="all-apps-heading">All apps</h1><div className="dashboard-filter-bar"><p className="dashboard-page-description">{query.trim() ? `Results for “${query.trim()}”` : 'Each app has its own sign-in.'}</p>{query.trim() && <button type="button" className="text-action" onClick={() => { setQuery(''); setFocusRevision(value => value + 1) }}>Clear search</button>}</div>{appBody(matches, Boolean(query.trim()))}</section> : route === '/recent' ? <section className="dashboard-page" aria-labelledby="recent-heading"><h1 id="recent-heading">Recent</h1><p className="dashboard-page-description">Apps you have opened through this portal, most recent first.</p>{historyBody(recent)}</section> : route === '/settings' ? <Settings searchModifier={searchModifier} /> : isAdminRoute(route) && session.user.role==='superadmin' ? <Administration session={session} route={route} navigate={go} refreshSession={refreshSession} reloadCatalog={reload} /> : <Profile session={session} />)}
     </main>
   </div>
 }

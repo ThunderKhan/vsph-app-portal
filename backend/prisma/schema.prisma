@@ -16,6 +16,7 @@ model User {
   id             Int       @id @default(autoincrement())
   email          String    @unique @db.VarChar(254)
   displayName    String?   @db.VarChar(100)
+  mustChangePassword Boolean @default(false)
   passwordHash   String    @db.VarChar(255)
   role           Role      @default(user)
   active         Boolean   @default(true)
@@ -23,15 +24,19 @@ model User {
   grants         Grant[]
   sessions       Session[]
   visits         AppVisit[]
+  memberships    OrganizationMembership[]
   @@map("portal_users")
 }
 
 model Application {
   key       String @id @db.VarChar(64)
   name      String @db.VarChar(80)
+  description String @default("") @db.VarChar(240)
+  launchPath String? @db.VarChar(200)
   enabled   Boolean @default(true)
   grants    Grant[]
   visits    AppVisit[]
+  organizations OrganizationApplication[]
   @@map("portal_applications")
 }
 
@@ -75,4 +80,50 @@ model AppVisit {
   @@id([userId, appKey])
   @@index([appKey])
   @@map("portal_app_visits")
+}
+
+// Portal group/availability registry only; not a downstream product tenant.
+model Organization {
+  id Int @id @default(autoincrement())
+  key String @unique @db.VarChar(64)
+  name String @db.VarChar(80)
+  enabled Boolean @default(true)
+  members OrganizationMembership[]
+  applications OrganizationApplication[]
+  @@map("portal_organizations")
+}
+
+model OrganizationMembership {
+  organizationId Int
+  userId Int
+  organization Organization @relation(fields: [organizationId], references: [id], onDelete: Cascade)
+  user User @relation(fields: [userId], references: [id], onDelete: Cascade)
+  grants OrganizationGrant[]
+  @@id([organizationId,userId])
+  @@index([userId])
+  @@map("portal_organization_memberships")
+}
+
+model OrganizationApplication {
+  organizationId Int
+  appKey String @db.VarChar(64)
+  organization Organization @relation(fields: [organizationId], references: [id], onDelete: Cascade)
+  app Application @relation(fields: [appKey], references: [key], onDelete: Cascade)
+  grants OrganizationGrant[]
+  @@id([organizationId,appKey])
+  @@index([appKey])
+  @@map("portal_organization_applications")
+}
+
+// A membership or app link alone is never an entitlement. Both composite
+// foreign keys must refer to the same organization for an explicit grant.
+model OrganizationGrant {
+  organizationId Int
+  userId Int
+  appKey String @db.VarChar(64)
+  membership OrganizationMembership @relation(fields: [organizationId,userId], references: [organizationId,userId], onDelete: Cascade)
+  availableApp OrganizationApplication @relation(fields: [organizationId,appKey], references: [organizationId,appKey], onDelete: Cascade)
+  @@id([organizationId,userId,appKey])
+  @@index([organizationId,appKey])
+  @@map("portal_organization_grants")
 }

@@ -4,12 +4,18 @@ One branded shared /login serves superadmin, reserved admin and ordinary users. 
 
 ## Signed out
 - Show work email, password, local visibility toggle, remember-me control and sign-in. Use actual authentication status; generic failure, meaningful retry, no simulated success or leaked account existence.
-- Session expiry returns to sign-in, logout revokes session. Do not offer identity/reset/registration mechanisms that are not implemented.
+- Session expiry returns to sign-in, logout revokes session. No public registration or email reset. New managed users must change their generated temporary password before protected content, then sign in again.
 
 ## Signed in
 - Canonical /dashboard after sign-in, Your apps cards, Show all /apps and current allowed sidebar links; original VSPH banner adapted from supplied layout reference. No top ribbon; default collapsed sidebar; General For you/Recent/All apps/Settings, Applications actual permitted apps, footer Profile/Logout only. /settings contains local shortcut reference only; no Help or fake settings. Sidebar search only permitted apps (Ctrl+K expands/focuses, Ctrl+Shift+S toggles if browser dispatches). Welcome and Your apps cards based only on current server-side authorization. Superadmin sees all active registered apps; normal user sees exclusively explicitly granted apps. Admin is reserved and receives no implicit privileges or administrative rights.
 - Zero-grants is valid; show contact administrator. Failure/unavailable policy denies access, not an empty success masquerading as authorization.
 - Frequently visited reflects actual authorized portal launch events only, scoped to current account and grants. /recent sorts current authorized last launches. No product activity, fabricated organizations or unrelated widgets.
-- Fixed CRM/LMS entry destinations and independent product authentication. Portal access is not SSO or a grant of product-level privileges.
+- Fixed built-in CRM/LMS entry destinations, validated additional registry paths and independent product authentication. Portal access is not SSO or a grant of product-level privileges.
 
 Metrics: real successful/failed sign-in and authorized/denied launch observed through tested behavior, not screenshots alone. See [auth/access contract](08_AUTH_ACCESS_CONTRACT.md).
+
+## Directed superadmin management
+
+- Administration navigation only for fully activated superadmins. Real Organizations, Applications, Users and Access pages. Manage account role/status, organization membership/app availability; grant an individual user explicitly. Membership/availability alone confer no access. Revoke only the specified source; another qualifying grant may remain. Retain disabled entities instead of deleting them; protect the last usable superadmin.
+- Create portal user and display generated temporary password once; no auto email. Pending user must change password at `/change-password` and sign in again to access any protected pages/APIs. Existing users do not require activation just because of upgrade.
+- Newly registered apps are disabled until deliberately enabled. Built-in CRM/LMS path/metadata stays fixed; new paths must be safe same-origin login paths. No downstream account, tenant, SSO or product deployment. See [management contract](15_MANAGEMENT_CONTRACT.md).

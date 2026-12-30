@@ -5,8 +5,11 @@ import { connectDatabase } from "./db.js";
 import { serverConfig } from "./config.js";
 import { allowedApplications, allowLaunch, frequentApplications, recordAuthorizedLaunch } from "./access.js";
 import { reserve } from "./rate.js";
+import { registerManagement } from "./management.js";
+import { sessionUser,strongPassword,serializable } from "./management-policy.js";
+import { launchPathFor } from "./registry.js";
 import {
-  randomToken, validToken, sessionDigest, normalizeEmail, validEmail, verifyPassword,
+  randomToken, validToken, sessionDigest, normalizeEmail, validEmail, verifyPassword, hashPassword,
   cookie, csrfValue, validCsrf, sameToken,
 } from "./security.js";
 
@@ -16,6 +19,7 @@ const cookieOptions = config => ({
 });
 const eightHours = 8 * 60 * 60 * 1000;
 const twoWeeks = 14 * 24 * 60 * 60 * 1000;
+const pendingLifetime = 15 * 60 * 1000;
 const error = (res,status,code) => res.status(status).json({code});
 
 export function createApp(db, config = serverConfig()) {
@@ -45,7 +49,7 @@ export function createApp(db, config = serverConfig()) {
     }
     return res.json({
       authenticated: !!user,
-      user: user ? {id:user.id,email:user.email,role:user.role,display_name:user.displayName} : null,
+      user: user ? sessionUser(user) : null,
       csrf_token: csrf
     });
   }
@@ -95,19 +99,21 @@ export function createApp(db, config = serverConfig()) {
       if (!matched || !account?.active) return error(res,401,"invalid_credentials");
 
       const raw=randomToken();
-      const expiresAt=new Date(Date.now() + (value.remember_me ? twoWeeks:eightHours));
-      // Do not use a user snapshot after a concurrent password change or disable.
+      // Do not use a user snapshot after a concurrent password/role change or disable.
+      // A temporary-password session is always short-lived and browser-close.
       const signed=await db.$transaction(async tx=>{
         const current=await tx.user.findUnique({where:{id:account.id}});
         if (!current?.active || current.sessionVersion!==account.sessionVersion ||
             current.passwordHash!==account.passwordHash) return null;
         const previous=rawSession(req);
         if (previous) await tx.session.deleteMany({where:{digest:sessionDigest(previous)}});
+        const lifetime=current.mustChangePassword?pendingLifetime:(value.remember_me?twoWeeks:eightHours);
+        const expiresAt=new Date(Date.now()+lifetime);
         await tx.session.create({data:{digest:sessionDigest(raw),userId:current.id,userVersion:current.sessionVersion,expiresAt}});
         return current;
-      });
+      },serializable);
       if (!signed) return error(res,401,"invalid_credentials");
-      res.cookie(config.sessionName,raw,{...options,...(value.remember_me?{maxAge:twoWeeks}:{})});
+      res.cookie(config.sessionName,raw,{...options,...(value.remember_me&&!signed.mustChangePassword?{maxAge:twoWeeks}:{})});
       return snapshot(req,res,signed,raw,true);
     });
   app.post(path+"auth/logout",csrfRequired,async(req,res)=>{
@@ -117,49 +123,78 @@ export function createApp(db, config = serverConfig()) {
     res.clearCookie(config.csrfName,options);
     return res.status(204).end();
   });
-  // Bind every dashboard data response to the verified actor in the same
-  // serializable transaction as the live authorization query. The client can
-  // reject mixed-actor responses even if cookies change A -> B -> A in between.
-  const accessTransaction = {isolationLevel:"Serializable",maxWait:5000,timeout:8000};
-  app.get(path+"apps",async(req,res)=>{
-    const result=await db.$transaction(async tx=>{
-      const user=await principal(req,res,tx);
-      return user ? {user_id:user.id,apps:await allowedApplications(tx,user)} : null;
-    },accessTransaction);
-    return result===null ? error(res,401,"authentication_required") : res.json(result);
-  });
-  app.get(path+"apps/frequent",async(req,res)=>{
-    const result=await db.$transaction(async tx=>{
-      const user=await principal(req,res,tx);
-      return user ? {user_id:user.id,apps:await frequentApplications(tx,user)} : null;
-    },accessTransaction);
-    return result===null ? error(res,401,"authentication_required") : res.json(result);
-  });
-  app.get(path+"apps/:key/launch",async(req,res)=>{
-    const user=await principal(req,res);
-    if (!user) return error(res,401,"authentication_required");
-    if (Object.keys(req.query).length) return error(res,400,"invalid_request");
-    const url=await allowLaunch(db,user,req.params.key);
-    return url ? res.json({url}) : error(res,404,"not_found");
-  });
-  app.post(path+"apps/:key/launch",csrfRequired,async(req,res)=>{
-    // The caller never supplies a destination, visit count, identity or other body.
-    if (req.originalUrl.includes("?") || req.headers["transfer-encoding"] ||
-        (req.headers["content-length"]!==undefined && req.headers["content-length"]!=="0"))
-      return error(res,400,"invalid_request");
-    const result=await db.$transaction(async tx=>{
-      const user=await principal(req,res,tx);
-      if (!user) return {status:401};
-      const url=await recordAuthorizedLaunch(tx,user,req.params.key);
-      return url ? {status:200,url} : {status:404};
-    },accessTransaction);
-    if (result.status===401) return error(res,401,"authentication_required");
-    if (result.status===404) return error(res,404,"not_found");
-    return res.json({url:result.url});
-  });
+  app.post(path+"auth/change-password",csrfRequired,
+    (req,res,next)=>req.is("application/json")?next():error(res,415,"invalid_request"),
+    express.json({limit:8192,strict:true}),
+    async(req,res)=>{
+      const value=req.body;
+      if(!value||typeof value!=="object"||Array.isArray(value)||
+          Object.keys(value).sort().join(",")!=="current_password,new_password"||
+          typeof value.current_password!=="string"||!value.current_password||value.current_password.length>1024||
+          typeof value.new_password!=="string"||req.originalUrl.includes("?"))
+        return error(res,400,"invalid_request");
+      const user=await principal(req,res);
+      if(!user)return error(res,401,"authentication_required");
+      const peerRetry=await reserve(db,config.secret,"change-peer",req.ip||"unknown",config.ipLimit);
+      if(peerRetry)return rateResponse(res,peerRetry);
+      const actorRetry=await reserve(db,config.secret,"change-account",String(user.id),config.identifierLimit);
+      if(actorRetry)return rateResponse(res,actorRetry);
+      if(!strongPassword(value.new_password,user.email)||value.new_password===value.current_password)
+        return error(res,400,"invalid_request");
+      if(!await verifyPassword(value.current_password,user.passwordHash))return error(res,401,"invalid_credentials");
+      const passwordHash=await hashPassword(value.new_password);
+      const changed=await db.$transaction(async tx=>{
+        const current=await principal(req,res,tx);
+        if(!current||current.id!==user.id||current.sessionVersion!==user.sessionVersion||
+            current.passwordHash!==user.passwordHash)return false;
+        await tx.user.update({where:{id:current.id},data:{passwordHash,mustChangePassword:false,sessionVersion:{increment:1}}});
+        await tx.session.deleteMany({where:{userId:current.id}});
+        return true;
+      },serializable);
+      if(!changed)return error(res,401,"authentication_required");
+      res.clearCookie(config.sessionName,options);
+      res.clearCookie(config.csrfName,options);
+      return res.status(204).end();
+    });
+  // Actor-bound dashboard responses and live authorization resolve inside one
+  // transaction; pending credentials cannot access apps or record launches.
+  const accessError=user=>!user?{status:401,code:"authentication_required"}:
+    user.mustChangePassword?{status:403,code:"password_change_required"}:null;
+  function sendAccess(res,result) {
+    return result.status===200?res.json(result.body):error(res,result.status,result.code);
+  }
+  function catalog(query) {
+    return async(req,res)=>{
+      const result=await db.$transaction(async tx=>{
+        const user=await principal(req,res,tx);
+        return accessError(user)||{status:200,body:{user_id:user.id,apps:await query(tx,user)}};
+      },serializable);
+      return sendAccess(res,result);
+    };
+  }
+  app.get(path+"apps",catalog(allowedApplications));
+  app.get(path+"apps/frequent",catalog(frequentApplications));
+  function launch(doRecord) {
+    return async(req,res)=>{
+      if(req.originalUrl.includes("?")||(doRecord&&(req.headers["transfer-encoding"]||
+         (req.headers["content-length"]!==undefined&&req.headers["content-length"]!=="0"))))
+        return error(res,400,"invalid_request");
+      const result=await db.$transaction(async tx=>{
+        const user=await principal(req,res,tx);
+        const denied=accessError(user);
+        if(denied)return denied;
+        const url=doRecord?await recordAuthorizedLaunch(tx,user,req.params.key):await allowLaunch(tx,user,req.params.key);
+        return url?{status:200,body:{url}}:{status:404,code:"not_found"};
+      },serializable);
+      return sendAccess(res,result);
+    };
+  }
+  app.get(path+"apps/:key/launch",launch(false));
+  app.post(path+"apps/:key/launch",csrfRequired,launch(true));
+  registerManagement(app,db,principal,csrfRequired);
   app.all([path+"session",path+"apps",path+"apps/frequent"],(req,res)=>res.set("Allow","GET").status(405).json({code:"method_not_allowed"}));
   app.all(path+"apps/:key/launch",(req,res)=>res.set("Allow","GET, POST").status(405).json({code:"method_not_allowed"}));
-  app.all([path+"auth/login",path+"auth/logout"],(req,res)=>res.set("Allow","POST").status(405).json({code:"method_not_allowed"}));
+  app.all([path+"auth/login",path+"auth/logout",path+"auth/change-password"],(req,res)=>res.set("Allow","POST").status(405).json({code:"method_not_allowed"}));
   app.use((req,res)=>error(res,404,"not_found"));
   // Never log raw payloads, framework error objects, cookies, or DB URLs.
   app.use((err,req,res,next)=>{
@@ -176,13 +211,17 @@ async function start() {
   const db=connectDatabase();
   try {
     // Verify expected migrated tables rather than auto-migrate on boot.
-    await db.user.findFirst({select:{displayName:true}});
+    await db.user.findFirst({select:{displayName:true,mustChangePassword:true}});
     const known=await db.application.findMany({where:{key:{in:["crm","lms"]}}});
-    if (known.length!==2) throw new Error("Incomplete registry");
+    if(known.length!==2||!known.every(launchPathFor))throw new Error("Incomplete registry");
     await db.session.count();
     await db.loginWindow.count();
     await db.grant.count();
     await db.appVisit.count();
+    await db.organization.count();
+    await db.organizationMembership.count();
+    await db.organizationApplication.count();
+    await db.organizationGrant.count();
     const server=createApp(db,config).listen(config.port,config.local?"127.0.0.1":"0.0.0.0",
       ()=>console.log(`Portal API listening on port ${config.port}.`));
     server.on("error",async()=>{console.error("Portal listener unavailable."); await db.$disconnect(); process.exit(1);});
