@@ -1,5 +1,6 @@
 """Hosted Docker acceptance. NEVER run against an existing portal database."""
 import json
+import http.client
 import os
 import pathlib
 import secrets
@@ -43,16 +44,18 @@ def wait_ready():
         try:
             with urllib.request.urlopen(API + "/session", timeout=2) as response:
                 payload = json.load(response)
-                if response.status == 200 and payload.get("authenticated") is False:
-                    break
-        except (urllib.error.URLError, TimeoutError, ValueError):
+                api_ready = response.status == 200 and payload.get("authenticated") is False
+            if api_ready:
+                with urllib.request.urlopen("http://127.0.0.1:5173/login", timeout=2) as response:
+                    if response.status == 200:
+                        return
+        except (OSError, urllib.error.URLError, http.client.HTTPException, ValueError):
+            # A recreated frontend can briefly accept TCP before nginx serves
+            # requests. Retry reset/refused/timeout/HTTP failures until ready;
+            # never skip the actual browser and persistence assertions.
             pass
         time.sleep(1)
-    else:
-        raise RuntimeError("Compose API not ready through the local frontend.")
-    with urllib.request.urlopen("http://127.0.0.1:5173/login", timeout=5) as response:
-        if response.status != 200:
-            raise RuntimeError("IPv4 frontend route unavailable.")
+    raise RuntimeError("Compose API/frontend not ready through the local frontend.")
 
 
 def assert_private_ports():
