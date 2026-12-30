@@ -12,6 +12,7 @@ class OperatorInputError extends Error {}
 const usage = `Usage: npm run operator -- <action> [email] [role/app]
   create EMAIL superadmin|admin|user
   grant|revoke EMAIL crm|lms
+  set-name EMAIL "Display Name"
   enable|disable|revoke-sessions|change-password EMAIL
   enable-app|disable-app crm|lms
   cleanup`;
@@ -41,9 +42,21 @@ async function askPassword(email) {
   } finally {rl.close();}
 }
 
+// A real, operator-supplied profile name, never inferred from an email.
+// Keep Unicode names and ordinary punctuation; reject hidden formatting/control
+// characters and markup delimiters. Normalize text without changing case.
+function normalizeDisplayName(value) {
+  if (/[<>\p{Cc}\p{Cf}\p{Cs}\p{Zl}\p{Zp}]/u.test(value))
+    throw new OperatorInputError("Display name must not contain markup or hidden/control characters.");
+  const name=value.normalize("NFC").replace(/\p{Zs}+/gu," ").trim();
+  if (!/\p{L}/u.test(name) || Array.from(name).length>100)
+    throw new OperatorInputError("Display name must contain a letter and be 1 to 100 characters long.");
+  return name;
+}
+
 async function execute(db,[action,first,second,...extra]) {
   const appAction=["enable-app","disable-app"].includes(action);
-  const twoArg=["create","grant","revoke"].includes(action);
+  const twoArg=["create","grant","revoke","set-name"].includes(action);
   const oneArg=["enable","disable","revoke-sessions","change-password"].includes(action);
   if (extra.length || (twoArg && (!first||!second)) ||
       ((appAction||oneArg) && (!first||second)) || (action==="cleanup"&&(first||second)) ||
@@ -70,6 +83,10 @@ async function execute(db,[action,first,second,...extra]) {
     return;
   }
   if (!user) throw new OperatorInputError("Portal account does not exist in this database.");
+  if (action==="set-name") {
+    await db.user.update({where:{id:user.id},data:{displayName:normalizeDisplayName(second)}});
+    return;
+  }
   if (action==="grant" || action==="revoke") {
     if (!Object.hasOwn(destinations,second)) throw new OperatorInputError("Unknown application. Use crm or lms.");
     if(action==="grant") await db.grant.upsert({where:{userId_appKey:{userId:user.id,appKey:second}},

@@ -463,3 +463,73 @@ test("dashboard envelopes bind both app and visit data to the live actor across 
   assert.deepEqual((await b.request(frequent)).data,{user_id:users.user.id,apps:[]});
   assert.equal((await opened(b,"lms")).status,404);
 });
+
+test("optional operator-managed display name updates only the target account and its authenticated session DTO",async()=>{
+  const run=promisify(execFile);
+  const cmd=(...args)=>run(process.execPath,["scripts/operator.js",...args],{
+    env:{...baseEnv,PORTAL_DATABASE_URL:testUrl},timeout:30000
+  });
+  const anonymous=new Browser();
+  assert.equal((await anonymous.request(state)).data.user,null);
+  const b=new Browser(),other=new Browser();
+  const signed=await b.signIn("user",true);
+  assert.equal(signed.status,200);
+  assert.deepEqual(signed.data.user,{id:users.user.id,email:users.user.email,role:"user",display_name:null});
+  assert.equal((await other.signIn("admin")).data.user.display_name,null);
+  await db.grant.create({data:{userId:users.user.id,appKey:"lms"}});
+  assert.equal((await opened(b,"lms")).status,200);
+  const before=await db.user.findUniqueOrThrow({where:{id:users.user.id}});
+  const raw=b.cookies.get(config.sessionName);
+  const priorSession=await db.session.findUniqueOrThrow({where:{digest:sessionDigest(raw)}});
+
+  const result=await cmd("set-name",users.user.email,"  Jose\u0301\u00a0   Test-O’Neil  ");
+  assert.match(result.stdout,/Portal operator action completed/);
+  assert.ok(!result.stdout.includes("Test-O’Neil")&&!result.stderr.includes(password));
+  const current=await db.user.findUniqueOrThrow({where:{id:users.user.id}});
+  assert.equal(current.displayName,"José Test-O’Neil");
+  assert.equal(current.email,before.email);
+  assert.equal(current.role,before.role);
+  assert.equal(current.active,before.active);
+  assert.equal(current.sessionVersion,before.sessionVersion);
+  assert.ok(current.passwordHash===before.passwordHash,"Name update must not change the password hash");
+  const live=await db.session.findUniqueOrThrow({where:{digest:sessionDigest(raw)}});
+  assert.equal(live.expiresAt.getTime(),priorSession.expiresAt.getTime());
+  assert.equal(live.userVersion,priorSession.userVersion);
+  assert.equal(await db.grant.count({where:{userId:users.user.id}}),1);
+  assert.equal((await db.appVisit.findUniqueOrThrow({where:{userId_appKey:{userId:users.user.id,appKey:"lms"}}})).visitCount,1);
+  const session=await b.request(state);
+  assert.deepEqual(session.data.user,{id:users.user.id,email:users.user.email,role:"user",display_name:"José Test-O’Neil"});
+  assert.equal(b.cookies.get(config.sessionName),raw);
+  assert.equal((await other.request(state)).data.user.display_name,null);
+
+  // No public setter or way to inject a profile/role value into login.
+  assert.equal((await b.request(prefix+"profile",{method:"POST",body:{display_name:"Forged"}})).status,404);
+  assert.equal((await b.signIn("user",false,{display_name:"Forged"})).status,400);
+  assert.equal((await b.request(state)).data.user.display_name,"José Test-O’Neil");
+  await cmd("set-name",users.admin.email,"陳 測試");
+  assert.equal((await other.request(state)).data.user.display_name,"陳 測試");
+  assert.equal((await b.request(state)).data.user.display_name,"José Test-O’Neil");
+  assert.equal((await db.user.findUniqueOrThrow({where:{id:users.admin.id}})).role,"admin");
+  assert.equal((await new Browser().signIn("superadmin")).data.user.display_name,null);
+});
+
+test("display name rejects invalid text safely, enforces maximum and never changes auth or other accounts",async()=>{
+  const run=promisify(execFile);
+  const cmd=(...args)=>run(process.execPath,["scripts/operator.js",...args],{
+    env:{...baseEnv,PORTAL_DATABASE_URL:testUrl},timeout:30000
+  });
+  await cmd("set-name",users.user.email,"Valid Test");
+  for(const input of ["   ","<b>Fake</b>","Test\nName","Test\u202EName","Test\u200BName","1".repeat(8),"A".repeat(101)]){
+    await assert.rejects(()=>cmd("set-name",users.user.email,input),err=>
+      err.stderr.includes("Display name must")&&!err.stderr.includes(password)&&
+      (input.trim()===""||!err.stderr.includes(input)));
+    assert.equal((await db.user.findUniqueOrThrow({where:{id:users.user.id}})).displayName,"Valid Test");
+  }
+  await assert.rejects(()=>cmd("set-name","absent@example.invalid","Valid Test"),err=>
+    err.stderr.includes("Portal account does not exist")&&!err.stderr.includes(password));
+  assert.equal(await db.user.findUnique({where:{email:"absent@example.invalid"}}),null);
+  const boundary="Å".repeat(100);
+  await cmd("set-name",users.user.email,boundary);
+  assert.equal((await db.user.findUniqueOrThrow({where:{id:users.user.id}})).displayName,boundary);
+  assert.equal((await db.user.findUniqueOrThrow({where:{id:users.admin.id}})).displayName,null);
+});

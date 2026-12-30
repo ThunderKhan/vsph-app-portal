@@ -1,6 +1,6 @@
 export type PortalRole = 'superadmin' | 'admin' | 'user'
 
-export type PortalUser = { id: number; email: string; role: PortalRole }
+export type PortalUser = { id: number; email: string; role: PortalRole; display_name: string | null }
 export type AnonymousSession = { authenticated: false; user: null; csrf_token: string }
 export type AuthenticatedSession = { authenticated: true; user: PortalUser; csrf_token: string }
 export type PortalSession = AnonymousSession | AuthenticatedSession
@@ -39,8 +39,9 @@ function parseSession(value: unknown): PortalSession {
   }
   if (value.authenticated === true && record(value.user) &&
       typeof value.user.id === 'number' && Number.isSafeInteger(value.user.id) && value.user.id > 0 &&
-      typeof value.user.email === 'string' && value.user.email.length > 0 && role(value.user.role)) {
-    return { authenticated: true, user: { id: value.user.id, email: value.user.email, role: value.user.role }, csrf_token: value.csrf_token }
+      typeof value.user.email === 'string' && value.user.email.length > 0 && role(value.user.role) &&
+      (value.user.display_name === null || (typeof value.user.display_name === 'string' && value.user.display_name.trim().length > 0))) {
+    return { authenticated: true, user: { id: value.user.id, email: value.user.email, role: value.user.role, display_name: value.user.display_name }, csrf_token: value.csrf_token }
   }
   throw new Error('Invalid session response')
 }

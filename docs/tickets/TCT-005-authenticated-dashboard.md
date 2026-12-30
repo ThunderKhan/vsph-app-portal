@@ -45,3 +45,8 @@ Portal dashboard/layout and routing, current account display, app assets/banner,
 - No shared product database, deployed route, or live user changed. Review branch only.
 
 See [dashboard contract](../09_DASHBOARD_CONTRACT.md), [workflow](README.md), [parallel rules](PARALLEL.md), [release gate](TCT-004-release-gate.md).
+
+## Focused seven-point sidebar review follow-up
+- Enlarge the local deterministic avatar to 32px (bounded by row height) without moving its shared spine; expanded footer displays only the verified account display name or full email fallback. Keep Profile/Logout.
+- Preserve General icon Y/X, tighten Search-to-General spacing and morph General heading into a horizontal divider when collapsed. Applications fades and is immediately inaccessible/non-interactive when collapsed; expanded users see only authorized apps.
+- Add nullable operator-managed display name to the existing account table. Existing users/grants/sessions/history remain intact. Verified exact additive migration and final real-browser layout, focus and all existing role/path regressions. Backend 20/20 native MariaDB tests; prior populated DB upgrade preserved existing accounts, credentials, sessions, grants and visits; four-migration schema drift none. Strict frontend build, full real repository browser and independent final checks passed. Independent animation-frame measurements: zero General icon/avatar drift, immediate inert app group during normal fade and instant hide under reduced motion. Actual named/null/long Unicode account cases, label/title/ellipsis and existing menu passed; screenshots show synthetic Portal Owner and real test-generated history. No live database, deploy or merge.

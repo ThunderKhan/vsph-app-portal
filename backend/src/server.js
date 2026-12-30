@@ -45,7 +45,7 @@ export function createApp(db, config = serverConfig()) {
     }
     return res.json({
       authenticated: !!user,
-      user: user ? {id:user.id,email:user.email,role:user.role} : null,
+      user: user ? {id:user.id,email:user.email,role:user.role,display_name:user.displayName} : null,
       csrf_token: csrf
     });
   }
@@ -176,7 +176,7 @@ async function start() {
   const db=connectDatabase();
   try {
     // Verify expected migrated tables rather than auto-migrate on boot.
-    await db.user.count();
+    await db.user.findFirst({select:{displayName:true}});
     const known=await db.application.findMany({where:{key:{in:["crm","lms"]}}});
     if (known.length!==2) throw new Error("Incomplete registry");
     await db.session.count();

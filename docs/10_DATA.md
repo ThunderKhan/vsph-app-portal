@@ -4,7 +4,7 @@ Required logical relations; actual schema/migrations authoritative after impleme
 
 | Entity | Invariants |
 | --- | --- |
-| Principal | Stable ID, unique normalized email, password hash only, restricted role enum (superadmin/admin/user), enabled status. No imported production records. |
+| Principal | Stable ID, unique normalized email, password hash only, restricted role enum (superadmin/admin/user), enabled status, nullable display name (trusted operator only; optional, existing accounts remain null). No imported production records. |
 | Session | Cryptographically random database-backed opaque session; token digest, principal relation, bounded expiry/revocation, optional remembered duration. No plaintext token stored/logged or in response body. |
 | App registry | Unique stable key, approved name/description, fixed allowlisted entry path and active flag. Unknown/inactive app not launchable. |
 | App grant | Unique principal+app relationship; foreign keys; current policy evaluated on every protected request; remove/disable revokes access. |

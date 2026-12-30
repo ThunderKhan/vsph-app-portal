@@ -14,7 +14,7 @@ npm ci
 npm run dev
 ```
 
-Open **http://localhost:5173/login**. The root and /login/ redirect to the canonical sign-in; the authenticated /dashboard is the canonical home, /apps lists all applications the server authorizes, /recent shows current authorized launch history, and /profile shows the current portal identity, and /settings has a minimal keyboard-shortcut reference. Sidebar defaults collapsed, Ctrl+K expands/focuses catalog search, Ctrl+Shift+S toggles where browser dispatches it; footer avatar menu Profile/Logout only. Vite proxies /portal-api to the backend on loopback port 8000. No production ingress is configured by this branch.
+Open **http://localhost:5173/login**. The root and /login/ redirect to the canonical sign-in; the authenticated /dashboard is the canonical home, /apps lists all applications the server authorizes, /recent shows current authorized launch history, and /profile shows the current portal identity, and /settings has a minimal keyboard-shortcut reference. Sidebar defaults collapsed with General navigation only; authorized Applications are visible when expanded and searchable in either state. Ctrl+K (Command+K on Mac) expands/focuses catalog search, Ctrl+Shift+S toggles where browser dispatches it. Expanded footer shows the verified optional display name or full email, with menu Profile/Logout only. Vite proxies /portal-api to the backend on loopback port 8000. No production ingress is configured by this branch.
 
 ```powershell
 npm run typecheck
@@ -34,3 +34,5 @@ Follow the isolated backend migration/HTTP test instructions in [backend/README.
 ## Engineering
 
 See [AGENTS.md](AGENTS.md), [ENGINEERING.md](ENGINEERING.md), [state](STATE.md), the [auth/access contract](docs/08_AUTH_ACCESS_CONTRACT.md) and [ticket tracker](docs/tickets/README.md).
+
+To update an existing local portal, follow the [backend migration instructions](backend/README.md) using the same database and secret. An authorized local operator can set an existing account’s display name with `node scripts/operator.js set-name EMAIL "Display Name"`; no database or account recreation is needed.

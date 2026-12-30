@@ -47,7 +47,7 @@ function AppMark({ app, className = '' }: { app: PortalApp; className?: string }
 }
 
 function samePrincipal(first: AuthenticatedSession, second: PortalSession): second is AuthenticatedSession {
-  return second.authenticated && first.user.id === second.user.id && first.user.email === second.user.email && first.user.role === second.user.role && first.csrf_token === second.csrf_token
+  return second.authenticated && first.user.id === second.user.id && first.user.email === second.user.email && first.user.role === second.user.role && first.user.display_name === second.user.display_name && first.csrf_token === second.csrf_token
 }
 
 type HistoryState = { kind: 'error' } | { kind: 'ready'; apps: FrequentApp[] }
@@ -80,7 +80,7 @@ function useNarrow() {
   return narrow
 }
 
-function AccountMenu({ userId, disabled, profile, logout }: { userId: number; disabled: boolean; profile: () => void; logout: () => void }) {
+function AccountMenu({ userId, displayName, disabled, profile, logout }: { userId: number; displayName: string; disabled: boolean; profile: () => void; logout: () => void }) {
   const [open, setOpen] = useState(false)
   const box = useRef<HTMLDivElement>(null)
   const trigger = useRef<HTMLButtonElement>(null)
@@ -119,11 +119,11 @@ function AccountMenu({ userId, disabled, profile, logout }: { userId: number; di
     }
   }
   return <div className="dashboard-account" ref={box} onBlur={event => { if (!event.currentTarget.contains(event.relatedTarget as Node)) close() }}>
-    <button ref={trigger} type="button" className="dashboard-icon-button dashboard-avatar-button" aria-label="Account menu" aria-haspopup="menu" aria-expanded={open} aria-controls={open ? 'account-menu' : undefined} disabled={disabled}
+    <button ref={trigger} type="button" className="dashboard-icon-button dashboard-avatar-button" aria-label={`Account menu for ${displayName}`} title={displayName} aria-haspopup="menu" aria-expanded={open} aria-controls={open ? 'account-menu' : undefined} disabled={disabled}
       onClick={() => { firstFocus.current = 0; setOpen(value => !value) }} onKeyDown={event => {
         if (event.key === 'ArrowDown' || event.key === 'ArrowUp') { event.preventDefault(); firstFocus.current = event.key === 'ArrowDown' ? 0 : 1; setOpen(true) }
         if (event.key === 'Escape') close(true)
-      }}><AccountAvatar userId={userId} /></button>
+      }}><span className="dashboard-avatar-mark"><AccountAvatar userId={userId} /></span><span className="dashboard-account-name" dir="auto">{displayName}</span></button>
     {open && <div id="account-menu" role="menu" aria-label="Account" className="dashboard-popover dashboard-account-menu" onKeyDown={keyboard}>
       <button type="button" role="menuitem" tabIndex={-1} ref={element => { items.current[0] = element }} onClick={() => { close(); profile() }}><Icon name="user" />Profile</button>
       <button type="button" role="menuitem" tabIndex={-1} ref={element => { items.current[1] = element }} onClick={() => { close(); logout() }}><Icon name="logout" />Logout</button>
@@ -386,12 +386,12 @@ export default function Dashboard({ session, route, onNavigate, refreshSession, 
           : <AppSearch query={query} setQuery={setQuery} matches={matches} catalogKind={catalog.kind} busy={isBusy} showAll={() => go('/apps', true)} launch={key => void launch(key)} field={searchInput} retry={reload} searchModifier={searchModifier} />}
       </div>
       <nav className="dashboard-nav-scroll" aria-label="Main navigation">
-        <div className="dashboard-nav-appgroup"><p className="dashboard-nav-heading">General</p><ul className="dashboard-nav-group">{navigation.map(item => <li key={item.route}><a href={item.route} className="dashboard-nav-row" aria-current={route === item.route ? 'page' : undefined} aria-label={item.name} title={isCollapsed ? item.name : undefined} onClick={event => localNavigation(event, () => go(item.route))}><Icon name={item.icon} /><span className="dashboard-nav-label">{item.name}</span></a></li>)}</ul></div>
-        {authorized.length > 0 && <div className="dashboard-nav-appgroup"><p className="dashboard-nav-heading">Applications</p><ul className="dashboard-nav-group">{authorized.map(app => <li key={app.key}>
+        <div className="dashboard-nav-appgroup dashboard-general-group"><p className="dashboard-nav-heading dashboard-general-heading"><span className="dashboard-heading-label">General</span><span className="dashboard-general-divider" aria-hidden="true" /></p><ul className="dashboard-nav-group">{navigation.map(item => <li key={item.route}><a href={item.route} className="dashboard-nav-row" aria-current={route === item.route ? 'page' : undefined} aria-label={item.name} title={isCollapsed ? item.name : undefined} onClick={event => localNavigation(event, () => go(item.route))}><Icon name={item.icon} /><span className="dashboard-nav-label">{item.name}</span></a></li>)}</ul></div>
+        {authorized.length > 0 && <div className="dashboard-nav-applications" inert={isCollapsed} aria-hidden={isCollapsed || undefined}><div className="dashboard-nav-appgroup dashboard-applications-inner"><p className="dashboard-nav-heading">Applications</p><ul className="dashboard-nav-group">{authorized.map(app => <li key={app.key}>
           <button type="button" className="dashboard-nav-row dashboard-nav-app" disabled={isBusy} aria-label={`Open ${app.name}`} title={isCollapsed ? app.name : undefined} onClick={() => void launch(app.key)}><AppMark app={app} /><span className="dashboard-nav-label">{app.name}</span><Icon name="chevron" className="dashboard-nav-trailing" /></button>
-        </li>)}</ul></div>}
+        </li>)}</ul></div></div>}
       </nav>
-      <footer className="dashboard-sidebar-footer"><AccountMenu userId={session.user.id} disabled={isBusy} profile={() => go('/profile')} logout={() => void logout()} /></footer>
+      <footer className="dashboard-sidebar-footer"><AccountMenu userId={session.user.id} displayName={session.user.display_name ?? session.user.email} disabled={isBusy} profile={() => go('/profile')} logout={() => void logout()} /></footer>
     </aside>
     <main id="dashboard-main" className="dashboard-content" ref={content} tabIndex={-1} inert={narrow && mobileOpen}>
       {notice && <p className="dashboard-notice" role="alert">{notice}</p>}

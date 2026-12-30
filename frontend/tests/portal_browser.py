@@ -353,7 +353,7 @@ def main():
                 assert (session_cookie["expires"] > time.time()) if retain else (session_cookie["expires"] == -1)
 
             def logout():
-                page.get_by_role("button", name="Account menu", exact=True).click()
+                page.get_by_role("button", name="Account menu").click()
                 page.get_by_role("menuitem", name="Logout", exact=True).click()
                 page.wait_for_url(origin + "/login")
                 page.get_by_role("heading", name="Sign in to VSPH").wait_for()
@@ -382,6 +382,12 @@ def main():
                 return hashlib.sha256(src.encode()).hexdigest()
             login_as("portal-member", retain=True)
             member_avatar = avatar_hash()
+            member_identity = context.request.get(origin + "/portal-api/session").json()["user"]
+            assert member_identity["display_name"] is None
+            assert page.get_by_role("button", name="Account menu").get_attribute("title") == member_identity["email"]
+            assert page.locator(".dashboard-account-name").evaluate("el=>getComputedStyle(el).opacity") == "0"
+            assert not page.get_by_role("navigation", name="Main navigation").get_by_role("button", name="Open VSPH LMS").count()
+            assert page.locator(".dashboard-nav-applications").evaluate("el=>el.inert && el.getAttribute('aria-hidden')==='true'")
             apps = page.get_by_role("region", name="Your apps")
             activity = page.get_by_role("region", name="Frequently visited")
             apps.get_by_role("button", name="Open VSPH LMS", exact=True).wait_for()
@@ -397,6 +403,10 @@ def main():
             search = page.get_by_role("searchbox", name="Search apps")
             search.wait_for()
             assert search.evaluate("el=>document.activeElement===el")
+            page.get_by_role("navigation", name="Main navigation").get_by_role("button", name="Open VSPH LMS").wait_for()
+            assert not page.locator(".dashboard-nav-applications").evaluate("el=>el.inert")
+            assert page.locator(".dashboard-account-name").inner_text() == member_identity["email"]
+            assert page.get_by_role("button", name="Account menu").get_attribute("aria-label") == "Account menu for " + member_identity["email"]
             hint = page.locator(".dashboard-search-shortcut")
             assert hint.is_visible() and hint.inner_text() == page.evaluate("/Mac|iPad|iPhone|iPod/i.test(navigator.platform) ? '⌘ K' : 'Ctrl K'") and hint.get_attribute("aria-hidden") == "true"
             search.fill("CRM")
@@ -471,6 +481,12 @@ def main():
             page.get_by_role("button", name="Collapse sidebar").wait_for()
             logo_link = page.get_by_role("link", name="VSPH home", exact=True)
             assert logo_link.is_visible() and not logo_link.inner_text().strip()
+            owner_identity = context.request.get(origin + "/portal-api/session").json()["user"]
+            expected_name = owner_identity["display_name"] or owner_identity["email"]
+            assert page.locator(".dashboard-account-name").inner_text() == expected_name
+            assert page.get_by_role("button", name="Account menu").get_attribute("title") == expected_name
+            assert page.get_by_role("button", name="Account menu").get_attribute("aria-label") == "Account menu for " + expected_name
+            assert page.locator(".dashboard-avatar-mark").bounding_box()["width"] == 32
             page.get_by_role("link", name="Settings", exact=True).click()
             page.wait_for_url(origin + "/settings")
             page.get_by_role("heading", name="Settings", exact=True).wait_for()
@@ -617,7 +633,7 @@ def main():
             touch_page.get_by_role("heading", name="Your apps").wait_for()
             assert touch_page.evaluate("matchMedia('(pointer: coarse)').matches")
             for target in ("Expand sidebar", "Account menu", "View all apps", "Search apps"):
-                box = touch_page.get_by_role("button", name=target, exact=True).bounding_box()
+                box = touch_page.get_by_role("button", name=target, exact=target != "Account menu").bounding_box()
                 assert min(box["width"],box["height"]) >= 44, (target,box)
             touch_page.get_by_role("button", name="Expand sidebar").tap()
             touch_page.get_by_role("button", name="Collapse sidebar").wait_for()
@@ -680,7 +696,7 @@ def main():
                       const side=box(shell.querySelector('.dashboard-sidebar'));
                       const scroll=shell.querySelector('.dashboard-nav-scroll');
                       const pad=parseFloat(getComputedStyle(scroll).paddingLeft);
-                      const rows=Array.from(scroll.querySelectorAll('.dashboard-nav-row'));
+                      const rows=Array.from(scroll.querySelectorAll('.dashboard-general-group .dashboard-nav-row'));
                       const leading=rows.map(row=>box(row.querySelector('svg,.dashboard-app-mark')));
                       const labels=rows.map(row=>box(row.querySelector('.dashboard-nav-label')));
                       const trailing=Array.from(scroll.querySelectorAll('.dashboard-nav-trailing')).map(box);
@@ -690,7 +706,7 @@ def main():
                       return {side:side.width,pad,lead:leading.map(r=>r.x+r.width/2),label:labels.map(r=>r.x),
                         trail:trailing.map(r=>r.x+r.width/2),row:rows.map(row=>{const r=box(row);return [r.x,r.y,r.width,r.height]}),
                         gaps:groups.flatMap(group=>Array.from(group.children).slice(1).map((li,i)=>box(li).top-box(group.children[i]).bottom)),
-                        band:header.height,footer:footer.height,avatarX:avatar.x+avatar.width/2,searchX:search.x+search.width/2,toggleX:button.x+button.width/2,toggleY:button.y+button.height/2,headerY:header.y+header.height/2};
+                        band:header.height,footer:footer.height,avatarX:avatar.x+avatar.width/2,avatarWidth:avatar.width,searchX:search.x+search.width/2,toggleX:button.x+button.width/2,toggleY:button.y+button.height/2,headerY:header.y+header.height/2};
                     }""")
                 opened = metrics()
                 spine = opened["pad"] + knob/2
@@ -701,11 +717,15 @@ def main():
                 assert abs(opened["band"]-(knob+2*opened["pad"]))<.51, opened
                 assert abs(opened["toggleY"]-opened["headerY"])<.51, opened
                 assert abs(opened["toggleX"]-(opened["side"]-spine))<.51, opened
-                assert abs(opened["footer"]-opened["band"])<.51 and abs(opened["avatarX"]-spine)<.51 and abs(opened["searchX"]-spine)<.51, opened
+                assert abs(opened["footer"]-opened["band"])<.51 and abs(opened["avatarX"]-spine)<.51 and abs(opened["searchX"]-spine)<.51 and abs(opened["avatarWidth"]-min(32,knob))<.51, opened
+                assert page.get_by_role("navigation", name="Main navigation").get_by_role("button", name="Open VSPH CRM").is_visible()
                 page.get_by_role("button", name="Collapse sidebar").click()
                 closed = metrics()
                 assert abs(closed["side"]-(knob+2*closed["pad"]))<.51, closed
-                assert abs(closed["toggleX"]-spine)<.51 and abs(closed["avatarX"]-spine)<.51 and abs(closed["searchX"]-spine)<.51, closed
+                assert abs(closed["toggleX"]-spine)<.51 and abs(closed["avatarX"]-spine)<.51 and abs(closed["searchX"]-spine)<.51 and abs(closed["avatarWidth"]-min(32,knob))<.51, closed
+                assert page.locator(".dashboard-nav-applications").evaluate("el=>el.inert && getComputedStyle(el).visibility==='hidden' && getComputedStyle(el).transitionDuration==='0s'")
+                assert not page.get_by_role("navigation", name="Main navigation").get_by_role("button", name="Open VSPH CRM").count()
+                assert page.locator(".dashboard-general-divider").evaluate("el=>getComputedStyle(el).opacity") == "1"
                 assert all(abs(x-spine)<.51 for x in closed["lead"]), closed
                 assert all(abs(o[1]-c[1])<.51 and abs(c[2]-knob)<.51 and abs(c[3]-knob)<.51 for o,c in zip(opened["row"],closed["row"])), (opened,closed)
                 page.get_by_role("button", name="Expand sidebar").click()
