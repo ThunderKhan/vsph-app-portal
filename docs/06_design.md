@@ -15,3 +15,5 @@ Source [VSPH design system](../DESIGN.md) and actual VSPH Leads branding are aut
 - Distinct launch boundaries; permission evaluation server-side, product auth remains intact. See [dashboard contract](09_DASHBOARD_CONTRACT.md).
 
 Visual acceptance: inspect actual desktop/mobile UI, keyboard and form interaction. Record deviations and screenshot evidence in implementation PR.
+
+- Expanded search displays a quiet decorative Ctrl K keycap on Windows/Linux and ⌘ K on Apple platforms; the actual Ctrl+K or Command+K shortcut opens the rail and focuses search. Hide the hint on coarse touch devices without removing search.

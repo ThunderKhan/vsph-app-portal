@@ -397,6 +397,8 @@ def main():
             search = page.get_by_role("searchbox", name="Search apps")
             search.wait_for()
             assert search.evaluate("el=>document.activeElement===el")
+            hint = page.locator(".dashboard-search-shortcut")
+            assert hint.is_visible() and hint.inner_text() == page.evaluate("/Mac|iPad|iPhone|iPod/i.test(navigator.platform) ? '⌘ K' : 'Ctrl K'") and hint.get_attribute("aria-hidden") == "true"
             search.fill("CRM")
             page.get_by_text("No matching apps.", exact=True).first.wait_for()
             assert page.locator(".dashboard-search [role=status]").inner_text() == "No matching apps."
@@ -619,7 +621,21 @@ def main():
                 assert min(box["width"],box["height"]) >= 44, (target,box)
             touch_page.get_by_role("button", name="Expand sidebar").tap()
             touch_page.get_by_role("button", name="Collapse sidebar").wait_for()
+            assert not touch_page.locator(".dashboard-search-shortcut").is_visible()
             touch.close()
+            # Local platform override verifies real browser-dispatched Mac
+            # Command+K and the matching keycap; no external device is required.
+            mac = browser.new_context(viewport={"width":1024,"height":768}, storage_state=context.storage_state())
+            mac.add_init_script("Object.defineProperty(navigator, 'platform', {get:()=> 'MacIntel'})")
+            mac_page = mac.new_page()
+            mac_page.goto(origin + "/dashboard", wait_until="networkidle")
+            mac_page.get_by_role("button", name="Expand sidebar").wait_for()
+            mac_page.keyboard.press("Meta+k")
+            mac_field = mac_page.get_by_role("searchbox", name="Search apps")
+            mac_field.wait_for()
+            assert mac_field.evaluate("el=>document.activeElement===el")
+            assert mac_page.locator(".dashboard-search-shortcut").inner_text() == "⌘ K"
+            mac.close()
             # Optional locally bundled avatar must not take the authenticated
             # dashboard or real account actions down on a stale chunk failure.
             fallback = browser.new_context(viewport={"width":1024,"height":768}, storage_state=context.storage_state())

@@ -66,6 +66,8 @@ function localNavigation(event: MouseEvent<HTMLAnchorElement>, navigate: () => v
   navigate()
 }
 
+// Platform hints stay local to the browser and are not sent anywhere.
+function isApplePlatform() { return /Mac|iPad|iPhone|iPod/i.test(navigator.platform) }
 const narrowQuery = '(max-width: 760px)'
 function useNarrow() {
   const [narrow, setNarrow] = useState(() => window.matchMedia(narrowQuery).matches)
@@ -129,8 +131,8 @@ function AccountMenu({ userId, disabled, profile, logout }: { userId: number; di
   </div>
 }
 
-function AppSearch({ query, setQuery, matches, catalogKind, busy, showAll, launch, field, retry }: {
-  query: string; setQuery: (value: string) => void; matches: PortalApp[]; catalogKind: Catalog['kind']; busy: boolean; showAll: () => void; launch: (key: string) => void; field: RefObject<HTMLInputElement | null>; retry: () => void
+function AppSearch({ query, setQuery, matches, catalogKind, busy, showAll, launch, field, retry, searchModifier }: {
+  query: string; setQuery: (value: string) => void; matches: PortalApp[]; catalogKind: Catalog['kind']; busy: boolean; showAll: () => void; launch: (key: string) => void; field: RefObject<HTMLInputElement | null>; retry: () => void; searchModifier: 'Ctrl' | '⌘'
 }) {
   const [open, setOpen] = useState(false)
   const visible = open && query.trim().length > 0
@@ -139,8 +141,8 @@ function AppSearch({ query, setQuery, matches, catalogKind, busy, showAll, launc
   return <form className="dashboard-search" role="search" aria-label="Search applications" onSubmit={submit}
     onBlur={event => { if (!event.currentTarget.contains(event.relatedTarget as Node)) setOpen(false) }}
     onKeyDown={event => { if (event.key === 'Escape' && visible) { event.preventDefault(); setOpen(false); field.current?.focus() } }}>
-    <div className="dashboard-search-field"><Icon name="search" /><input ref={field} type="search" name="app-search" aria-label="Search apps" placeholder="Search" title="Search apps (Ctrl+K)" value={query} autoComplete="off"
-      aria-controls={visible ? 'app-search-results' : undefined} disabled={busy} onFocus={() => setOpen(true)} onChange={event => { setQuery(event.currentTarget.value); setOpen(true) }} /></div>
+    <div className="dashboard-search-field"><Icon name="search" /><input ref={field} type="search" name="app-search" aria-label="Search apps" placeholder="Search" title={`Search apps (${searchModifier === '⌘' ? 'Command' : 'Ctrl'}+K)`} value={query} autoComplete="off"
+      aria-controls={visible ? 'app-search-results' : undefined} disabled={busy} onFocus={() => setOpen(true)} onChange={event => { setQuery(event.currentTarget.value); setOpen(true) }} /><kbd className="dashboard-search-shortcut" aria-hidden="true">{searchModifier} K</kbd></div>
     <span className="dashboard-sr-only" role="status" aria-live="polite" aria-atomic="true">{searchStatus}</span>
     {visible && <div id="app-search-results" className="dashboard-popover dashboard-search-results" aria-label="Search results">
       {catalogKind === 'loading' ? <p>Loading your apps…</p> : catalogKind === 'error' ? <div className="dashboard-search-recovery"><p>Couldn’t load your apps.</p><button type="button" onClick={retry}>Try again</button></div> : matches.length === 0 ? <p>No matching apps.</p> : <ul>{matches.map(app => <li key={app.key}>
@@ -189,13 +191,13 @@ function Profile({ session }: { session: AuthenticatedSession }) {
   return <section className="dashboard-page" aria-labelledby="profile-heading"><h1 id="profile-heading">Profile</h1><div className="dashboard-profile"><AccountAvatar userId={session.user.id} /><dl><dt>Email</dt><dd>{session.user.email}</dd><dt>Role</dt><dd>{role}</dd></dl></div></section>
 }
 
-function Settings() {
+function Settings({ searchModifier }: { searchModifier: 'Ctrl' | '⌘' }) {
   return <section className="dashboard-page" aria-labelledby="settings-heading">
     <h1 id="settings-heading">Settings</h1>
     <div className="dashboard-settings-panel">
       <h2>Keyboard shortcuts</h2>
       <dl className="dashboard-shortcuts">
-        <div><dt>Search apps</dt><dd><kbd>Ctrl</kbd><span>+</span><kbd>K</kbd></dd></div>
+        <div><dt>Search apps</dt><dd><kbd aria-label={searchModifier === '⌘' ? 'Command' : undefined}>{searchModifier}</kbd><span>+</span><kbd>K</kbd></dd></div>
         <div><dt>Expand or collapse sidebar</dt><dd><kbd>Ctrl</kbd><span>+</span><kbd>Shift</kbd><span>+</span><kbd>S</kbd></dd></div>
       </dl>
       <p>If your browser uses these shortcuts, use the sidebar buttons instead. Account settings aren’t available in the portal.</p>
@@ -213,6 +215,8 @@ export default function Dashboard({ session, route, onNavigate, refreshSession, 
   const [busy, setBusy] = useState<string | null>(null)
   const action = useRef<string | null>(null)
   const [query, setQuery] = useState('')
+  const applePlatform = isApplePlatform()
+  const searchModifier = applePlatform ? '⌘' : 'Ctrl'
   const narrow = useNarrow(), [collapsed, setCollapsed] = useState(true), [mobileOpen, setMobileOpen] = useState(false)
   const isCollapsed = narrow ? !mobileOpen : collapsed
   const toggle = useRef<HTMLButtonElement>(null)
@@ -300,7 +304,7 @@ export default function Dashboard({ session, route, onNavigate, refreshSession, 
     function key(event: globalThis.KeyboardEvent) {
       if (event.defaultPrevented || event.repeat) return
       if (event.ctrlKey && !event.altKey && !event.metaKey && event.shiftKey && event.key.toLowerCase() === 's') { event.preventDefault(); toggleSidebar(); return }
-      if (event.ctrlKey && !event.altKey && !event.metaKey && !event.shiftKey && event.key.toLowerCase() === 'k') { event.preventDefault(); openSearch(); return }
+      if (((event.ctrlKey && !event.metaKey) || (applePlatform && event.metaKey && !event.ctrlKey)) && !event.altKey && !event.shiftKey && event.key.toLowerCase() === 'k') { event.preventDefault(); openSearch(); return }
       if (!narrow || !mobileOpen) return
       if (event.key === 'Escape') { event.preventDefault(); setMobileOpen(false); toggle.current?.focus(); return }
       if (event.key === 'Tab') {
@@ -313,7 +317,7 @@ export default function Dashboard({ session, route, onNavigate, refreshSession, 
     }
     document.addEventListener('keydown', key)
     return () => document.removeEventListener('keydown', key)
-  }, [narrow, mobileOpen, openSearch, toggleSidebar])
+  }, [narrow, mobileOpen, openSearch, toggleSidebar, applePlatform])
 
   function go(next: DashboardRoute, retainQuery = false) {
     if (!retainQuery) setQuery('')
@@ -378,8 +382,8 @@ export default function Dashboard({ session, route, onNavigate, refreshSession, 
       </div>
       <div className="dashboard-search-slot">
         {isCollapsed
-          ? <button className="dashboard-icon-button dashboard-rail-search" type="button" title="Search apps (Ctrl+K)" aria-label="Search apps" disabled={isBusy} onClick={openSearch}><Icon name="search" /></button>
-          : <AppSearch query={query} setQuery={setQuery} matches={matches} catalogKind={catalog.kind} busy={isBusy} showAll={() => go('/apps', true)} launch={key => void launch(key)} field={searchInput} retry={reload} />}
+          ? <button className="dashboard-icon-button dashboard-rail-search" type="button" title={`Search apps (${applePlatform ? 'Command' : 'Ctrl'}+K)`} aria-label="Search apps" disabled={isBusy} onClick={openSearch}><Icon name="search" /></button>
+          : <AppSearch query={query} setQuery={setQuery} matches={matches} catalogKind={catalog.kind} busy={isBusy} showAll={() => go('/apps', true)} launch={key => void launch(key)} field={searchInput} retry={reload} searchModifier={searchModifier} />}
       </div>
       <nav className="dashboard-nav-scroll" aria-label="Main navigation">
         <div className="dashboard-nav-appgroup"><p className="dashboard-nav-heading">General</p><ul className="dashboard-nav-group">{navigation.map(item => <li key={item.route}><a href={item.route} className="dashboard-nav-row" aria-current={route === item.route ? 'page' : undefined} aria-label={item.name} title={isCollapsed ? item.name : undefined} onClick={event => localNavigation(event, () => go(item.route))}><Icon name={item.icon} /><span className="dashboard-nav-label">{item.name}</span></a></li>)}</ul></div>
@@ -396,7 +400,7 @@ export default function Dashboard({ session, route, onNavigate, refreshSession, 
         <Welcome go={() => go('/apps')} />
         <section className="dashboard-section" aria-label="Your apps"><SectionHeader title="Your apps"><a className="dashboard-show-all" href="/apps" onClick={event => localNavigation(event, () => go('/apps'))}>Show all <span className="dashboard-show-all-icon"><Icon name="chevron" /></span></a></SectionHeader>{appBody(authorized)}</section>
         <section className="dashboard-section" aria-label="Frequently visited"><SectionHeader title="Frequently visited" />{historyBody(history?.kind === 'ready' ? history.apps : [])}</section>
-      </> : route === '/apps' ? <section className="dashboard-page" aria-labelledby="all-apps-heading"><h1 id="all-apps-heading">All apps</h1><div className="dashboard-filter-bar"><p className="dashboard-page-description">{query.trim() ? `Results for “${query.trim()}”` : 'Each app has its own sign-in.'}</p>{query.trim() && <button type="button" className="text-action" onClick={() => { setQuery(''); setFocusRevision(value => value + 1) }}>Clear search</button>}</div>{appBody(matches, Boolean(query.trim()))}</section> : route === '/recent' ? <section className="dashboard-page" aria-labelledby="recent-heading"><h1 id="recent-heading">Recent</h1><p className="dashboard-page-description">Apps you have opened through this portal, most recent first.</p>{historyBody(recent)}</section> : route === '/settings' ? <Settings /> : <Profile session={session} />)}
+      </> : route === '/apps' ? <section className="dashboard-page" aria-labelledby="all-apps-heading"><h1 id="all-apps-heading">All apps</h1><div className="dashboard-filter-bar"><p className="dashboard-page-description">{query.trim() ? `Results for “${query.trim()}”` : 'Each app has its own sign-in.'}</p>{query.trim() && <button type="button" className="text-action" onClick={() => { setQuery(''); setFocusRevision(value => value + 1) }}>Clear search</button>}</div>{appBody(matches, Boolean(query.trim()))}</section> : route === '/recent' ? <section className="dashboard-page" aria-labelledby="recent-heading"><h1 id="recent-heading">Recent</h1><p className="dashboard-page-description">Apps you have opened through this portal, most recent first.</p>{historyBody(recent)}</section> : route === '/settings' ? <Settings searchModifier={searchModifier} /> : <Profile session={session} />)}
     </main>
   </div>
 }
