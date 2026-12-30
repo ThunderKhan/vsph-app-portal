@@ -14,6 +14,7 @@ from playwright.sync_api import sync_playwright
 ROOT = pathlib.Path(__file__).resolve().parents[1]
 sys.path.insert(0, str(ROOT / "frontend" / "tests"))
 from audit_smoke import audit_browser_smoke
+from admin_bulk_smoke import admin_bulk_smoke
 
 ORIGIN = "http://localhost:5173"
 API = ORIGIN + "/portal-api"
@@ -363,6 +364,7 @@ def main():
         print("PASS actual sidebar disclosure, legacy bookmark, nested user access, organization availability, explicit scoped/direct grants and revoke", flush=True)
         print("PASS real Docker cold start, login with ~29 KiB localhost cookies, CSRF and duplicate cookie rejection, private ports, proxy host/origin, management mutation", flush=True)
 
+        admin_bulk_smoke(context, page, ORIGIN, owner_id, user_email)
         prior_audit = audit_browser_smoke(context, page, ORIGIN, owner_id)
         assert any(event["actor"]["kind"] == "system" and event["status"] == {"kind": "exit", "code": 0} for event in prior_audit["events"])
 

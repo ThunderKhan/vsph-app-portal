@@ -23,3 +23,7 @@ Metrics: real successful/failed sign-in and authorized/denied launch observed th
 ## Directed portal audit log (TCT-010)
 
 A standalone General sidebar destination after Administration, visible only to fully activated superadmins. Show actual actor, action, affected record, time, result code and outcome for portal management changes and eligible sanitized failures. Read-only table, real filters/older events, accurate first-use and no-match states, safe local export of matching events. No invented historical records, raw operational logs, product events, or secret values. [Contract](17_AUDIT_LOG_CONTRACT.md).
+
+## Directed administration exports and bulk status (TCT-011)
+
+Fully activated superadmins on the three administration list pages may export selected matching rows or all current matching records locally, with explicit count and no raw DTO/secret data. Selection-driven confirmed enable/disable acts on those specific records atomically; protections for self/last-superadmin, valid registry paths, revocation and existing assignments apply. Meaningful counts, cancellation and errors; no mass delete, bulk role/grant change, external delivery or product activity. Keep audit log strictly read-only. [Contract](18_ADMIN_EXPORT_BULK_CONTRACT.md).

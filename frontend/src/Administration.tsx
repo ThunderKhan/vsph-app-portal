@@ -11,6 +11,8 @@ import AccountAvatar from './SharedAccountAvatar'
 import OrganizationMark from './OrganizationMark'
 import BounceCheckbox from './BounceCheckbox'
 import AdminEmptyIllustration from './AdminEmptyIllustration'
+import AdminRecordExport from './AdminRecordExport'
+import AdminBulkStatus, {buildBulkSelection,bulkConfirmation,bulkResultMessage} from './AdminBulkStatus'
 import AdminFilterToolbar, {buildAdminFilterModel,matchingKeys,emptyFilterView,type AdminFilterModel,type AdminFilterView} from './AdminFilters'
 import { getManagement, managementError, performManagement, type EntityDates, type ManagedApp, type ManagedUser, type ManagementAction, type ManagementResult, type ManagementSnapshot, type Organization } from './admin-api'
 import { getSession, isDynamicAppKey, isLaunchDestination, isRegistryKey, PortalActorMismatchError, PortalApiError, type AuthenticatedSession, type PortalRole, type PortalSession } from './portal-api'
@@ -52,21 +54,22 @@ function AppIdentity({app}: {app:ManagedApp}) { return <div className="admin-app
 function ActionButton({children,onClick,disabled=false,danger=false,label}: {children:ReactNode;onClick:()=>void;disabled?:boolean;danger?:boolean;label?:string}) {
   return <button type="button" className={danger?'admin-link-action admin-danger-text':'admin-link-action'} onClick={onClick} disabled={disabled} aria-label={label}>{children}</button>
 }
-function PageHeader({title,description,action,actionLabel,disabled}: {title:string;description?:string;action?:()=>void;actionLabel?:string;disabled:boolean}) {
-  return <div className="admin-page-header"><div><h1 id="administration-heading" tabIndex={-1}>{title}</h1>{description&&<p>{description}</p>}</div>{action && <button className="admin-primary" type="button" disabled={disabled} onClick={action}>{actionLabel}</button>}</div>
+function PageHeader({title,description,action,actionLabel,disabled,exportControl}: {title:string;description?:string;action?:()=>void;actionLabel?:string;disabled:boolean;exportControl?:ReactNode}) {
+  return <div className="admin-page-header"><div><h1 id="administration-heading" tabIndex={-1}>{title}</h1>{description&&<p>{description}</p>}</div>{(action||exportControl)&&<div className="admin-page-actions">{action&&<button className="admin-primary" type="button" disabled={disabled} onClick={action}>{actionLabel}</button>}{exportControl}</div>}</div>
 }
 function SelectionCheckbox({label,checked,mixed=false,onChange,disabled=false}: {label:string;checked:boolean;mixed?:boolean;onChange:(checked:boolean)=>void;disabled?:boolean}) {
   const id=useId()
   return <BounceCheckbox id={id} label={label} checked={checked} onChange={onChange} disabled={disabled} iconOnly indeterminate={mixed}/>
 }
 type TableSelection = {keys:Set<string>;total:number;all:boolean;mixed:boolean;setAll:(checked:boolean)=>void;setOne:(key:string,checked:boolean)=>void}
-function Table({caption,headings,children,selection,selectionLabel,model,view,changeView}: {caption:string;headings:string[];children:ReactNode;selection:TableSelection;selectionLabel:string;model:AdminFilterModel;view:AdminFilterView;changeView:(view:AdminFilterView)=>void}) {
+function Table({caption,headings,children,selection,selectionLabel,model,view,changeView,bulkToolbar}: {caption:string;headings:string[];children:ReactNode;selection:TableSelection;selectionLabel:string;model:AdminFilterModel;view:AdminFilterView;changeView:(view:AdminFilterView)=>void;bulkToolbar?:ReactNode}) {
   const hint=useId(),card=useRef<HTMLDivElement>(null)
   const narrowed=Boolean(view.query.trim()||view.filters.length)
   const visibleSelectionLabel=narrowed?selectionLabel.replace("Select all ","Select all matching "):selectionLabel
   function clearMissing(){changeView(emptyFilterView());requestAnimationFrame(()=>card.current?.querySelector<HTMLInputElement>("input[type=search]")?.focus())}
   return <div className="admin-list-card" ref={card}>
     <AdminFilterToolbar model={model} view={view} change={changeView} resultCount={selection.total}/>
+    {bulkToolbar}
     <p className="admin-table-hint admin-help" id={hint}>Scroll sideways to see all columns.</p><p className="admin-sr-only" role="status">{selection.keys.size} selected</p>
     <div className="admin-table-wrap" role="region" aria-label={caption} aria-describedby={hint} tabIndex={0}><table data-record-table={model.noun}>
       <caption className="admin-sr-only">{caption}</caption>
@@ -85,7 +88,7 @@ function ListEmpty({kind,action,disabled}: {kind:EntityForm['kind'];action:()=>v
 function Empty({children}: {children:ReactNode}) { return <div className="admin-empty"><p>{children}</p></div> }
 
 type EntityForm = {kind:'organization'|'application'|'user'}
-type Confirmation = {kind:'confirm';title:string;description:string;button:string;action:ManagementAction;success:string;danger?:boolean}
+type Confirmation = {kind:'confirm';title:string;description:string;button:string;action:ManagementAction;success:string;danger?:boolean;records?:string[];bulkScope?:string}
 type Credential = {kind:'credential';user:ManagedUser;temporaryPassword:string}
 type Modal = EntityForm|Confirmation|Credential
 type DialogState = { route:AdminRoute; modal:Modal }
@@ -385,7 +388,7 @@ export default function Administration({session,route,navigate,refreshSession,re
   const [state,setState]=useState<{kind:'loading'}|{kind:'error'}|{kind:'ready';data:ManagementSnapshot;route:AdminRoute;session:AuthenticatedSession}>({kind:'loading'})
   const [revision,setRevision]=useState(0), [busy,setBusy]=useState(false),[error,setError]=useState<string|null>(null),[notice,setNotice]=useState<string|null>(null)
   const [dialog,setDialog]=useState<DialogState|null>(null)
-  const lock=useRef(false), routeEpoch=useRef(0), focusUpdatedAccount=useRef<AdminRoute|null>(null)
+  const lock=useRef(false), routeEpoch=useRef(0), focusUpdatedAccount=useRef<AdminRoute|null>(null),bulkScopeRef=useRef('')
   useLayoutEffect(()=>{routeEpoch.current++;setDialog(null);setError(null);setNotice(null);setState({kind:'loading'});return()=>{routeEpoch.current++}},[route])
   useEffect(()=>{const hide=()=>{routeEpoch.current++;setDialog(null)};const visibility=()=>{if(document.visibilityState==="hidden")hide()};document.addEventListener("visibilitychange",visibility);window.addEventListener("pagehide",hide);return()=>{document.removeEventListener("visibilitychange",visibility);window.removeEventListener("pagehide",hide)}},[])
   const reload=useCallback(()=>{setState({kind:'loading'});setRevision(x=>x+1)},[])
@@ -411,13 +414,15 @@ export default function Administration({session,route,navigate,refreshSession,re
   const close=useCallback(()=>{if(!lock.current){setDialog(null);setError(null)}},[])
   function open(modal:Modal){if(!lock.current){setError(null);setNotice(null);setDialog({route,modal})}}
   const confirm:ConfirmAction=confirmation=>open({kind:'confirm',...confirmation})
-  async function run(action:ManagementAction,success:string,closeOnDone=false){
+  async function run(action:ManagementAction,success:string,closeOnDone=false,expectedBulkScope?:string){
     if(lock.current)return
+    if(action.kind==='bulkStatus'&&expectedBulkScope!==bulkScopeRef.current){setDialog(null);setError('The selection changed. Select the records again.');return}
     const epoch=routeEpoch.current;lock.current=true;setBusy(true);setError(null);setNotice(null)
     try{
       const current=await getSession()
       if(!sameLease(session,current)){refreshSession();return}
-      const result:ManagementResult=await performManagement(action,current.csrf_token)
+      if(routeEpoch.current!==epoch||document.visibilityState!=='visible'||(action.kind==='bulkStatus'&&expectedBulkScope!==bulkScopeRef.current))return
+      const result:ManagementResult=await performManagement(action,current.csrf_token,session.user.id)
       const confirmed=await getSession()
       if(!sameLease(session,confirmed)){refreshSession();return}
       // Do not retain or reveal a temporary password after navigation or an
@@ -427,10 +432,13 @@ export default function Administration({session,route,navigate,refreshSession,re
       if(result.kind==='createdUser'){setDialog({route,modal:{kind:'credential',user:result.user,temporaryPassword:result.temporaryPassword}})}
       else if(closeOnDone)setDialog(null)
       if((action.kind==='updateUser'&&adminUserId(route)===action.id)||(action.kind==='updateOrganization'&&adminOrganizationId(route)===action.id)||(action.kind==='updateApp'&&adminAppKey(route)===action.key))focusUpdatedAccount.current=route
-      setNotice(success);reload()
+      setNotice(result.kind==='bulkStatus'&&action.kind==='bulkStatus'?bulkResultMessage(action,result.changed_count,result.unchanged_count):success);reload()
     }catch(err){
-      if(err instanceof PortalApiError&&(err.status===401||err.status===403))refreshSession()
-      else if(routeEpoch.current===epoch)setError(managementError(err))
+      if(err instanceof PortalApiError&&(err.status===401||err.status===403)||err instanceof PortalActorMismatchError)refreshSession()
+      else if(routeEpoch.current===epoch){
+        const denied=err instanceof PortalApiError&&[400,404,409].includes(err.status)
+        setError(action.kind==='bulkStatus'?(denied?'No records changed. '+managementError(err):'Could not confirm the bulk update. Refresh the list before trying again.'):managementError(err))
+      }
     }finally{lock.current=false;setBusy(false)}
   }
   useLayoutEffect(()=>{
@@ -462,28 +470,37 @@ export default function Administration({session,route,navigate,refreshSession,re
   const selection:TableSelection={keys:selectedKeys,total:keys.length,all:keys.length>0&&selectedKeys.size===keys.length,mixed:selectedKeys.size>0&&selectedKeys.size<keys.length,
     setAll:checked=>setSelectionState({scope:selectionScope,keys:new Set(checked?keys:[])}),
     setOne:(key,checked)=>setSelectionState(previous=>{const next=new Set(previous.scope===selectionScope?previous.keys:[]);if(checked&&keys.includes(key))next.add(key);else next.delete(key);return {scope:selectionScope,keys:next}})}
+  const bulkSelection=buildBulkSelection(route,ready,keys,selectedKeys,session.user.id)
+  const bulkScope=JSON.stringify([selectionScope,keys.filter(key=>selectedKeys.has(key))])
+  useLayoutEffect(()=>{bulkScopeRef.current=bulkScope},[bulkScope])
+  const bulkToolbar=bulkSelection&&<AdminBulkStatus selection={bulkSelection} busy={busy} onChoose={enabled=>{
+    const next=bulkConfirmation(bulkSelection,enabled)
+    if(next)confirm({...next,success:'',bulkScope})
+  }}/>
   const rowSelect=(key:string,label:string)=><td className="admin-selection-cell"><SelectionCheckbox label={`Select ${label}`} checked={selection.keys.has(key)} onChange={checked=>selection.setOne(key,checked)}/></td>
+  const exportControl=route==='/admin'||route==='/admin/applications'||route==='/admin/users'
+    ?<AdminRecordExport snapshot={ready} route={route} view={view} selectedKeys={selectedKeys} session={session} disabled={busy||Boolean(visibleDialog)||!ready} refreshSession={refreshSession} reload={reload}/>:undefined
 
 
   return <section className="portal-admin" aria-labelledby="administration-heading">
     {backTarget&&<a className="admin-back-link" href={backTarget} onClick={event=>{if(event.button===0&&!event.ctrlKey&&!event.metaKey&&!event.shiftKey&&!event.altKey){event.preventDefault();navigate(backTarget)}}}><ArrowLeftIcon aria-hidden="true" size={18}/> Back to {backLabel}</a>}
-    {route==='/admin'?<PageHeader title="Organizations" action={ready?.organizations.length===0?undefined:()=>open({kind:'organization'})} actionLabel="Add organization" disabled={busy||!ready}/>
-      :route==='/admin/applications'?<PageHeader title="Applications" action={ready?.apps.length===0?undefined:()=>open({kind:'application'})} actionLabel="Add app" disabled={busy||!ready}/>
-      :route==='/admin/users'?<PageHeader title="Users" action={ready?.users.length===0?undefined:()=>open({kind:'user'})} actionLabel="Create user" disabled={busy||!ready}/>
+    {route==='/admin'?<PageHeader title="Organizations" action={ready?.organizations.length===0?undefined:()=>open({kind:'organization'})} actionLabel="Add organization" disabled={busy||!ready} exportControl={exportControl}/>
+      :route==='/admin/applications'?<PageHeader title="Applications" action={ready?.apps.length===0?undefined:()=>open({kind:'application'})} actionLabel="Add app" disabled={busy||!ready} exportControl={exportControl}/>
+      :route==='/admin/users'?<PageHeader title="Users" action={ready?.users.length===0?undefined:()=>open({kind:'user'})} actionLabel="Create user" disabled={busy||!ready} exportControl={exportControl}/>
       :<PageHeader title={selectedOrgId!==null?"Edit organization":selectedAppKey!==null?"Edit app":"Edit user"} disabled={busy||!ready}/>}
 
     {notice&&<p className="admin-notice" role="status">{notice}</p>}
     {error&&!visibleDialog&&<p className="admin-error admin-notice" role="alert">{error}</p>}
     {!ready&&state.kind!=='error'&&<p className="admin-loading" role="status">Loading administration…</p>}
     {state.kind==='error'&&<div className="admin-empty" role="alert"><p>Couldn’t load administration.</p><button className="admin-secondary" type="button" onClick={reload}>Try again</button></div>}
-    {ready&&model&&route==='/admin'&&(ready.organizations.length?<Table caption="Organizations" headings={['Organization','Members','Available apps','Status','Actions']} selection={selection} selectionLabel="Select all organizations" model={model} view={view} changeView={changeView}>{ready.organizations.filter(o=>visibleKeys.has(String(o.id))).map(o=><tr key={o.id} data-navigable onClick={event=>rowNavigate(event,adminOrganizationRoute(o.id),navigate)}>{rowSelect(String(o.id),o.name)}<td><AdminLink target={adminOrganizationRoute(o.id)} navigate={navigate}><OrganizationIdentity org={o}><strong>{o.name}</strong><small>{o.key}</small></OrganizationIdentity></AdminLink></td><td>{ready.memberships.filter(m=>m.organization_id===o.id).length}</td><td>{ready.organization_apps.filter(a=>a.organization_id===o.id).length}</td><td><Status enabled={o.enabled}/></td><td className="admin-row-actions"><ActionButton disabled={busy} label={`Edit ${o.name}`} onClick={()=>navigate(adminOrganizationRoute(o.id))}>Edit</ActionButton></td></tr>)}</Table>:<ListEmpty kind="organization" action={()=>open({kind:'organization'})} disabled={busy}/>)}
-    {ready&&model&&route==='/admin/applications'&&(ready.apps.length?<Table caption="Application registry" headings={['Application','Portal entry path','Status','Actions']} selection={selection} selectionLabel="Select all applications" model={model} view={view} changeView={changeView}>{ready.apps.filter(a=>visibleKeys.has(a.key)).map(a=><tr key={a.key} data-navigable={isRegistryKey(a.key)||undefined} onClick={event=>{if(isRegistryKey(a.key))rowNavigate(event,adminApplicationRoute(a.key),navigate)}}>{rowSelect(a.key,a.name)}<td>{isRegistryKey(a.key)?<AdminLink target={adminApplicationRoute(a.key)} navigate={navigate}><AppIdentity app={a}/></AdminLink>:<AppIdentity app={a}/>}</td><td><code>{a.launch_path??'Not configured'}</code></td><td><Status enabled={a.enabled&&a.launch_path!==null} label={a.launch_path===null?'Unconfigured':undefined}/></td><td className="admin-row-actions"><ActionButton disabled={busy||!isRegistryKey(a.key)} label={`Edit ${a.name}`} onClick={()=>navigate(adminApplicationRoute(a.key))}>Edit</ActionButton></td></tr>)}</Table>:<ListEmpty kind="application" action={()=>open({kind:'application'})} disabled={busy}/>)}
-    {ready&&model&&route==='/admin/users'&&(ready.users.length?<Table caption="Portal users" headings={['Account','Role','Status','Actions']} selection={selection} selectionLabel="Select all users" model={model} view={view} changeView={changeView}>{ready.users.filter(u=>visibleKeys.has(String(u.id))).map(u=><tr key={u.id} data-navigable onClick={event=>rowNavigate(event,adminUserRoute(u.id),navigate)}>{rowSelect(String(u.id),u.email)}<td><AdminLink target={adminUserRoute(u.id)} navigate={navigate}><AccountIdentity user={u}><strong>{identity(u)}</strong>{u.display_name&&<small>{u.email}</small>}{u.id===session.user.id&&<small>Current account</small>}</AccountIdentity></AdminLink></td><td>{roleNames[u.role]}</td><td><Status enabled={u.active&&!u.must_change_password} label={!u.active?'Disabled':u.must_change_password?'Password change required':'Active'}/></td><td className="admin-row-actions"><ActionButton disabled={busy} label={`Edit ${u.email}`} onClick={()=>navigate(adminUserRoute(u.id))}>Edit</ActionButton></td></tr>)}</Table>:<ListEmpty kind="user" action={()=>open({kind:'user'})} disabled={busy}/>)}
+    {ready&&model&&route==='/admin'&&(ready.organizations.length?<Table caption="Organizations" headings={['Organization','Members','Available apps','Status','Actions']} selection={selection} selectionLabel="Select all organizations" model={model} view={view} changeView={changeView} bulkToolbar={bulkToolbar}>{ready.organizations.filter(o=>visibleKeys.has(String(o.id))).map(o=><tr key={o.id} data-navigable onClick={event=>rowNavigate(event,adminOrganizationRoute(o.id),navigate)}>{rowSelect(String(o.id),o.name)}<td><AdminLink target={adminOrganizationRoute(o.id)} navigate={navigate}><OrganizationIdentity org={o}><strong>{o.name}</strong><small>{o.key}</small></OrganizationIdentity></AdminLink></td><td>{ready.memberships.filter(m=>m.organization_id===o.id).length}</td><td>{ready.organization_apps.filter(a=>a.organization_id===o.id).length}</td><td><Status enabled={o.enabled}/></td><td className="admin-row-actions"><ActionButton disabled={busy} label={`Edit ${o.name}`} onClick={()=>navigate(adminOrganizationRoute(o.id))}>Edit</ActionButton></td></tr>)}</Table>:<ListEmpty kind="organization" action={()=>open({kind:'organization'})} disabled={busy}/>)}
+    {ready&&model&&route==='/admin/applications'&&(ready.apps.length?<Table caption="Application registry" headings={['Application','Portal entry path','Status','Actions']} selection={selection} selectionLabel="Select all applications" model={model} view={view} changeView={changeView} bulkToolbar={bulkToolbar}>{ready.apps.filter(a=>visibleKeys.has(a.key)).map(a=><tr key={a.key} data-navigable={isRegistryKey(a.key)||undefined} onClick={event=>{if(isRegistryKey(a.key))rowNavigate(event,adminApplicationRoute(a.key),navigate)}}>{rowSelect(a.key,a.name)}<td>{isRegistryKey(a.key)?<AdminLink target={adminApplicationRoute(a.key)} navigate={navigate}><AppIdentity app={a}/></AdminLink>:<AppIdentity app={a}/>}</td><td><code>{a.launch_path??'Not configured'}</code></td><td><Status enabled={a.enabled&&a.launch_path!==null} label={a.launch_path===null?'Unconfigured':undefined}/></td><td className="admin-row-actions"><ActionButton disabled={busy||!isRegistryKey(a.key)} label={`Edit ${a.name}`} onClick={()=>navigate(adminApplicationRoute(a.key))}>Edit</ActionButton></td></tr>)}</Table>:<ListEmpty kind="application" action={()=>open({kind:'application'})} disabled={busy}/>)}
+    {ready&&model&&route==='/admin/users'&&(ready.users.length?<Table caption="Portal users" headings={['Account','Role','Status','Actions']} selection={selection} selectionLabel="Select all users" model={model} view={view} changeView={changeView} bulkToolbar={bulkToolbar}>{ready.users.filter(u=>visibleKeys.has(String(u.id))).map(u=><tr key={u.id} data-navigable onClick={event=>rowNavigate(event,adminUserRoute(u.id),navigate)}>{rowSelect(String(u.id),u.email)}<td><AdminLink target={adminUserRoute(u.id)} navigate={navigate}><AccountIdentity user={u}><strong>{identity(u)}</strong>{u.display_name&&<small>{u.email}</small>}{u.id===session.user.id&&<small>Current account</small>}</AccountIdentity></AdminLink></td><td>{roleNames[u.role]}</td><td><Status enabled={u.active&&!u.must_change_password} label={!u.active?'Disabled':u.must_change_password?'Password change required':'Active'}/></td><td className="admin-row-actions"><ActionButton disabled={busy} label={`Edit ${u.email}`} onClick={()=>navigate(adminUserRoute(u.id))}>Edit</ActionButton></td></tr>)}</Table>:<ListEmpty kind="user" action={()=>open({kind:'user'})} disabled={busy}/>)}
     {ready&&selectedOrgId!==null&&(selectedOrg?<RecordDetail key={selectedOrg.id} record={{kind:'organization',entity:selectedOrg}} data={ready} disabled={busy} run={run} confirm={confirm} cancel={()=>navigate('/admin')}/>:<Empty>This organization could not be found. Return to Organizations and choose an organization.</Empty>)}
     {ready&&selectedAppKey!==null&&(selectedApp?<RecordDetail key={selectedApp.key} record={{kind:'application',entity:selectedApp}} data={ready} disabled={busy} run={run} confirm={confirm} cancel={()=>navigate('/admin/applications')}/>:<Empty>This application could not be found. Return to Applications and choose an app.</Empty>)}
     {ready&&selectedUserId!==null&&(selectedUser?<UserAccess key={selectedUser.id} data={ready} user={selectedUser} disabled={busy} run={run} confirm={confirm} currentId={session.user.id} cancel={()=>navigate('/admin/users')}/>:<Empty>This user could not be found. Return to Users and choose an account.</Empty>)}
     {visibleDialog?.kind==='credential'&&<CredentialResult modal={visibleDialog} close={close}/>}
-    {visibleDialog?.kind==='confirm'&&<Dialog title={visibleDialog.title} busy={busy} close={close}><p className="admin-confirm-copy">{visibleDialog.description}</p>{error&&<p className="admin-error" role="alert">{error}</p>}<div className="admin-dialog-actions"><button type="button" className="admin-secondary" disabled={busy} onClick={close}>Cancel</button><button type="button" className={visibleDialog.danger?'admin-danger':'admin-primary'} disabled={busy} onClick={()=>void run(visibleDialog.action,visibleDialog.success,true)}>{busy?'Updating…':visibleDialog.button}</button></div></Dialog>}
+    {visibleDialog?.kind==='confirm'&&<Dialog title={visibleDialog.title} busy={busy} close={close}><p className="admin-confirm-copy">{visibleDialog.description}</p>{visibleDialog.records&&<ul className="admin-bulk-records" aria-label="Selected records">{visibleDialog.records.map((record,index)=><li key={index}>{record}</li>)}</ul>}{error&&<div><p className="admin-error" role="alert">{error}</p>{visibleDialog.bulkScope&&<button type="button" className="admin-link-action" disabled={busy} onClick={()=>{close();reload()}}>Refresh list</button>}</div>}<div className="admin-dialog-actions"><button type="button" className="admin-secondary" disabled={busy} onClick={close}>Cancel</button><button type="button" className={visibleDialog.danger?'admin-danger':'admin-primary'} disabled={busy||Boolean(error&&visibleDialog.bulkScope)} onClick={()=>void run(visibleDialog.action,visibleDialog.success,true,visibleDialog.bulkScope)}>{busy?'Updating…':visibleDialog.button}</button></div></Dialog>}
     {visibleDialog&&visibleDialog.kind!=='credential'&&visibleDialog.kind!=='confirm'&&<EntityCreate kind={visibleDialog.kind} busy={busy} error={error} close={close} run={run}/>}
   </section>
 }

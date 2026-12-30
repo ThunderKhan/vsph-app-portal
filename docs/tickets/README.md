@@ -23,4 +23,6 @@ States: OPEN, IN_PROGRESS (optional), IN_REVIEW, DONE (on merge)/DONE, BLOCKED, 
 | [TCT-009 — Admin record experience and verified filters](TCT-009-admin-record-experience.md) | Owner-directed record editing, selection, filter/table and timestamp refinement | Slot |
 | [TCT-010 — Read-only portal audit log](TCT-010-portal-audit-log.md) | Owner-directed, verified TCT-006/009 management and portal database baseline | Slot |
 
+| [TCT-011 — Administration exports and bulk status](TCT-011-admin-export-bulk-status.md) | Owner-directed, reviewed management/audit baseline | Slot |
+
 No production deployment follows from ticket backlog. See [template](TEMPLATE.md), [parallel rules](PARALLEL.md), [MVP](../02_MVP.md) and [decisions](../14_DECISIONS.md).

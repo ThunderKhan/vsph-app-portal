@@ -38,17 +38,17 @@ const MAX_ID=2147483647
 const markers=new Set<ChangeField>(['name','description','launch_path','display_name','password','sessions_revoked','cascade_membership','cascade_availability'])
 const roles=new Set(['user','admin','superadmin'])
 const reasons={
-  invalid_request:'Invalid request',not_found:'Record not found',conflict:'Conflicting change',last_superadmin:'Last super admin protected',
+  invalid_request:'Invalid request',not_found:'Record not found',conflict:'Conflicting change',last_superadmin:'Last super admin protected',self_disable:'Current account protected',
   unavailable:'Service unavailable'
 } as const
 export const auditReasonLabel=(reason:string|null)=>reason&&Object.hasOwn(reasons,reason)?reasons[reason as keyof typeof reasons]:null
 const httpOperations:Record<AuditAction,string[]> = {
   'user.created':['POST /portal-api/manage/users'],
-  'user.updated':['PATCH /portal-api/manage/users/:id'],
+  'user.updated':['PATCH /portal-api/manage/users/:id','PATCH /portal-api/manage/bulk-status/users'],
   'organization.created':['POST /portal-api/manage/organizations'],
-  'organization.updated':['PATCH /portal-api/manage/organizations/:id'],
+  'organization.updated':['PATCH /portal-api/manage/organizations/:id','PATCH /portal-api/manage/bulk-status/organizations'],
   'application.created':['POST /portal-api/manage/apps'],
-  'application.updated':['PATCH /portal-api/manage/apps/:appKey'],
+  'application.updated':['PATCH /portal-api/manage/apps/:appKey','PATCH /portal-api/manage/bulk-status/apps'],
   'membership.added':['PUT /portal-api/manage/organizations/:orgId/members/:userId'],
   'membership.removed':['DELETE /portal-api/manage/organizations/:orgId/members/:userId'],
   'organization_application.added':['PUT /portal-api/manage/organizations/:orgId/apps/:appKey'],
@@ -123,7 +123,7 @@ function event(value:unknown):AuditEvent {
   if(outcome==='success'){
     if(reason!==null||t.id===null||t.id!==expectedId||(kind==='http'?a.kind!=='user'||r.code!==expectedHttp:a.kind==='user'||r.code!==0))return bad()
   }else{
-    const reasonCodes:Record<number,string[]>={400:['invalid_request'],404:['not_found'],409:['conflict','last_superadmin'],503:['unavailable']}
+    const reasonCodes:Record<number,string[]>={400:['invalid_request'],404:['not_found'],409:['conflict','last_superadmin','self_disable'],503:['unavailable']}
     if(a.kind!=='user'||kind!=='http'||reason===null||!reasonCodes[r.code]?.includes(reason)||c.length||t.id!==null||t.user_id!==null||t.organization_id!==null||t.app_key!==null||t.label!==failedLabel)return bad()
   }
   return {id:id(e.id),occurred_at:date(e.occurred_at),actor:a,action,operation:e.operation,target:t,changes:c,status:{kind,code:r.code},outcome,reason_code:reason}

@@ -9,6 +9,9 @@ const operationActions=new Map([
   ["POST /portal-api/manage/users",["user.created"]],["PATCH /portal-api/manage/users/:id",["user.updated"]],
   ["POST /portal-api/manage/organizations",["organization.created"]],["PATCH /portal-api/manage/organizations/:id",["organization.updated"]],
   ["POST /portal-api/manage/apps",["application.created"]],["PATCH /portal-api/manage/apps/:appKey",["application.updated"]],
+  ["PATCH /portal-api/manage/bulk-status/users",["user.updated"]],
+  ["PATCH /portal-api/manage/bulk-status/organizations",["organization.updated"]],
+  ["PATCH /portal-api/manage/bulk-status/apps",["application.updated"]],
   ["PUT /portal-api/manage/organizations/:orgId/members/:userId",["membership.added"]],
   ["DELETE /portal-api/manage/organizations/:orgId/members/:userId",["membership.removed","scoped_grant.removed"]],
   ["PUT /portal-api/manage/organizations/:orgId/apps/:appKey",["organization_application.added"]],
@@ -22,7 +25,7 @@ const operationActions=new Map([
   ["operator enable-app",["application.updated"]],["operator disable-app",["application.updated"]],
   ["bootstrap-local",["user.created"]]
 ]);
-const reasons=new Map([[400,["invalid_request"]],[404,["not_found"]],[409,["conflict","last_superadmin"]],[503,["unavailable"]]]);
+const reasons=new Map([[400,["invalid_request"]],[404,["not_found"]],[409,["conflict","last_superadmin","self_disable"]],[503,["unavailable"]]]);
 const safeMarker=new Set(["name","description","launch_path","display_name","password","sessions_revoked","cascade_membership","cascade_availability"]);
 const typedFields=new Map([["role",v=>roles.has(v)],["active",v=>typeof v==="boolean"],["enabled",v=>typeof v==="boolean"]]);
 const maxId=2147483647;
@@ -65,9 +68,12 @@ export function auditChanges(current,patch){
 }
 function checkChanges(value){
   if(!Array.isArray(value)||value.length>16)throw new Error("Invalid audit changes");
+  const seen=new Set();
   return value.map(change=>{
     if(!change||typeof change!=="object")throw new Error("Invalid audit change");
     const {field}=change;
+    if(seen.has(field))throw new Error("Duplicate audit field");
+    seen.add(field);
     if(safeMarker.has(field)&&Object.keys(change).length===1)return {field};
     const check=typedFields.get(field);
     if(!check||!Object.hasOwn(change,"to")||!check(change.to)||

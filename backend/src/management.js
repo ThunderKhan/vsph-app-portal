@@ -2,7 +2,7 @@ import express from "express";
 import {randomBytes} from "node:crypto";
 import {normalizeEmail,validEmail,hashPassword} from "./security.js";
 import {isBuiltin,validKey,validNewAppKey,validCustomLaunchPath,launchPathFor} from "./registry.js";
-import {roles,plainText,strongPassword,serializable,wouldLockout,managementUser,managementDates,creationTimes,hasChanges} from "./management-policy.js";
+import {roles,plainText,strongPassword,serializable,wouldLockout,usableSuperadmin,managementUser,managementDates,creationTimes,hasChanges} from "./management-policy.js";
 import {actorSnapshot,auditEvent,auditChanges,appendAudit,auditQuery,auditPage,failedTarget,
   userTarget,orgTarget,appTarget,memberTarget,orgAppTarget,directTarget,scopedTarget} from "./audit.js";
 
@@ -237,6 +237,72 @@ async function organizationGrant(tx,actor,req,add){
   return empty(deleted?[auditEvent("scoped_grant.removed",t)]:[]);
 }
 
+// Bulk status is a single authorized unit of work, never a browser-side
+// sequence of individually committed edits. Re-read every explicitly selected
+// record and validate the entire selection before the first business write.
+function bulkSelection(body,field,isValid) {
+  const values=body[field];
+  if(!Array.isArray(values)||values.length<1||values.length>100||
+     !values.every(isValid)||new Set(values).size!==values.length)invalid();
+  return values;
+}
+const validId=value=>Number.isSafeInteger(value)&&value>0&&value<=2147483647;
+const bulkResult=(actor,rows,changed,events)=>done({user_id:actor.id,selected_count:rows.length,
+  changed_count:changed.length,unchanged_count:rows.length-changed.length},200,events);
+async function bulkStatus(tx,actor,req,type){
+  if(type==="users"){
+    const b=fields(req.body,["ids","active"]);
+    const ids=bulkSelection(b,"ids",validId),active=bool(b.active);
+    const rows=await tx.user.findMany({where:{id:{in:ids}},select:userSelect,orderBy:{id:"asc"}});
+    if(rows.length!==ids.length)missing();
+    if(!active&&ids.includes(actor.id))fail(409,"self_disable");
+    const changed=rows.filter(u=>u.active!==active);
+    if(!active&&changed.some(usableSuperadmin)&&!await tx.user.count({where:{
+      role:"superadmin",active:true,mustChangePassword:false,id:{notIn:ids}
+    }}))fail(409,"last_superadmin");
+    if(changed.length){
+      const selection=changed.map(u=>u.id);
+      const result=await tx.user.updateMany({where:{id:{in:selection},active:!active},
+        data:{active,sessionVersion:{increment:1},updatedAt:new Date()}});
+      if(result.count!==changed.length)conflict();
+      await tx.session.deleteMany({where:{userId:{in:selection}}});
+    }
+    return bulkResult(actor,rows,changed,changed.map(u=>auditEvent("user.updated",userTarget(u),
+      auditChanges(u,{active}))));
+  }
+  if(type==="organizations"){
+    const b=fields(req.body,["ids","enabled"]);
+    const ids=bulkSelection(b,"ids",validId),enabled=bool(b.enabled);
+    const rows=await tx.organization.findMany({where:{id:{in:ids}},select:orgSelect,orderBy:{id:"asc"}});
+    if(rows.length!==ids.length)missing();
+    const changed=rows.filter(o=>o.enabled!==enabled);
+    if(changed.length){
+      const result=await tx.organization.updateMany({where:{id:{in:changed.map(o=>o.id)},enabled:!enabled},
+        data:{enabled,updatedAt:new Date()}});
+      if(result.count!==changed.length)conflict();
+    }
+    return bulkResult(actor,rows,changed,changed.map(o=>auditEvent("organization.updated",orgTarget(o),
+      auditChanges(o,{enabled}))));
+  }
+  if(type!=="apps")invalid();
+  const b=fields(req.body,["keys","enabled"]);
+  const keys=bulkSelection(b,"keys",validKey),enabled=bool(b.enabled);
+  const rows=await tx.application.findMany({where:{key:{in:keys}},select:appSelect,orderBy:{key:"asc"}});
+  const selectedKeys=new Set(keys);
+  if(rows.length!==keys.length||rows.some(a=>!selectedKeys.has(a.key)))missing();
+  // Match single-record launch-path validation even for an already-enabled
+  // invalid legacy registry record. A corrupt selection fails as a whole.
+  if(enabled&&rows.some(a=>!launchPathFor(a)))invalid();
+  const changed=rows.filter(a=>a.enabled!==enabled);
+  if(changed.length){
+    const result=await tx.application.updateMany({where:{key:{in:changed.map(a=>a.key)},enabled:!enabled},
+      data:{enabled,updatedAt:new Date()}});
+    if(result.count!==changed.length)conflict();
+  }
+  return bulkResult(actor,rows,changed,changed.map(a=>auditEvent("application.updated",appTarget(a),
+    auditChanges(a,{enabled}))));
+}
+
 async function readAudit(tx,actor,req){
   bodyless(req);
   const query=auditQuery(req.originalUrl);
@@ -298,6 +364,9 @@ export function registerManagement(app,db,principal,csrfRequired) {
   };
   app.get(base,withActor(registry));
   app.get(base+"/audit",withActor(readAudit,{query:true}));
+  write("patch","/bulk-status/users",(tx,actor,req)=>bulkStatus(tx,actor,req,"users"),"user.updated");
+  write("patch","/bulk-status/organizations",(tx,actor,req)=>bulkStatus(tx,actor,req,"organizations"),"organization.updated");
+  write("patch","/bulk-status/apps",(tx,actor,req)=>bulkStatus(tx,actor,req,"apps"),"application.updated");
   write("post","/users",createUser,"user.created");write("patch","/users/:id",updateUser,"user.updated");
   write("post","/organizations",createOrg,"organization.created");write("patch","/organizations/:id",updateOrg,"organization.updated");
   write("post","/apps",createApp,"application.created");write("patch","/apps/:appKey",updateApp,"application.updated");

@@ -1015,6 +1015,176 @@ test("trusted operator audit has honest exit status, no invented actor, and no n
   assert.ok(!JSON.stringify(page).includes("Audit Operator Name"));
 });
 
+const bulk=(browser,resource,body,opts={})=>browser.request(manage+"/bulk-status/"+resource,{method:"PATCH",body,...opts});
+const bulkCounts=(actor,selected,changed)=>({user_id:actor,selected_count:selected,changed_count:changed,unchanged_count:selected-changed});
+
+test("bulk status validates explicit bounded unique selections and real authorization before any writes",async()=>{
+  const owner=await ownerBrowser(),member=new Browser(),admin=new Browser(),anon=new Browser();
+  await member.signIn();await admin.signIn("admin");await anon.request(state);
+  const org=await addOrganization(owner,"bulk-validation");
+  const before=await db.organization.findUniqueOrThrow({where:{id:org.id}});
+  const good={ids:[org.id],enabled:false};
+  const count=await db.auditEvent.count();
+  for(const [b,status] of [[anon,401],[member,403],[admin,403]]){
+    const result=await bulk(b,"organizations",good);
+    assert.equal(result.status,status);
+  }
+  for(const opts of [{csrf:null},{sourceOrigin:"https://sibling.example.invalid"}])
+    assert.equal((await bulk(owner,"organizations",good,opts)).status,403);
+  assert.equal(await db.auditEvent.count(),count);
+  const invalid=[
+    ["organizations",{ids:[],enabled:false}],["organizations",{ids:[org.id,org.id],enabled:false}],
+    ["organizations",{ids:[String(org.id)],enabled:false}],["organizations",{ids:[0],enabled:false}],
+    ["organizations",{ids:[2147483648],enabled:false}],["organizations",{ids:[org.id],enabled:"false"}],
+    ["organizations",{ids:Array.from({length:101},(_,i)=>i+1),enabled:false}],
+    ["organizations",{ids:[org.id],enabled:false,delete:true}],
+    ["users",{ids:[users.user.id],active:"false"}],["users",{ids:[users.user.id],active:false,role:"superadmin"}],
+    ["apps",{keys:["crm","crm"],enabled:false}],["apps",{keys:["CRM"],enabled:false}],["apps",{keys:["crm"],enabled:0}]
+  ];
+  for(const [resource,body] of invalid)assert.equal((await bulk(owner,resource,body)).status,400);
+  for(const [resource,body] of [
+    ["organizations",{ids:[org.id,2147483647],enabled:false}],
+    ["users",{ids:[users.user.id,2147483647],active:false}],
+    ["apps",{keys:["crm","missing-app"],enabled:false}]
+  ])assert.equal((await bulk(owner,resource,body)).status,404);
+  assert.deepEqual(await db.organization.findUniqueOrThrow({where:{id:org.id}}),before);
+  assert.equal((await db.user.findUniqueOrThrow({where:{id:users.user.id}})).active,true);
+  assert.equal((await db.application.findUniqueOrThrow({where:{key:"crm"}})).enabled,true);
+  const page=await auditRead(owner,"?limit=100&outcome=failure");
+  assert.equal(page.events.length,invalid.length+3);
+  for(const event of page.events){
+    assert.ok(event.operation.startsWith("PATCH /portal-api/manage/bulk-status/"));
+    assert.equal(event.target.id,null);assert.deepEqual(event.changes,[]);
+    assert.ok([400,404].includes(event.status.code));
+  }
+  // Exact case/binary identity even if a DB's collation equates a legacy key.
+  await db.application.create({data:{key:"legacy-trailing ",name:"Legacy",enabled:true}});
+  assert.equal((await bulk(owner,"apps",{keys:["legacy-trailing"],enabled:false})).status,404);
+  assert.equal((await db.application.findUniqueOrThrow({where:{key:"legacy-trailing "}})).enabled,true);
+});
+
+test("bulk organization/application status preserves explicit access, visits and actual changed-only audit",async()=>{
+  const owner=await ownerBrowser(),member=new Browser(),admin=new Browser();
+  await member.signIn();await admin.signIn("admin");
+  const first=await addOrganization(owner,"bulk-first"),second=await addOrganization(owner,"bulk-second"),app=await addApplication(owner,"bulk-tool");
+  assert.equal((await mutate(owner,`/apps/${app.key}`,"PATCH",{enabled:true})).status,200);
+  for(const org of [first,second]){
+    assert.equal((await mutate(owner,`/organizations/${org.id}/members/${users.user.id}`,"PUT")).status,204);
+    assert.equal((await mutate(owner,`/organizations/${org.id}/apps/${app.key}`,"PUT")).status,204);
+    assert.equal((await mutate(owner,`/organizations/${org.id}/members/${users.user.id}/apps/${app.key}`,"PUT")).status,204);
+  }
+  assert.equal((await mutate(owner,`/users/${users.admin.id}/grants/${app.key}`,"PUT")).status,204);
+  assert.equal((await opened(member,app.key)).status,200);
+  assert.equal((await opened(admin,app.key)).status,200);
+  assert.equal((await mutate(owner,`/organizations/${second.id}`,"PATCH",{enabled:false})).status,200);
+  const before=await owner.request(manage);
+  const orgs=[first.id,second.id],actor=users.superadmin.id;
+  const firstDisable=await bulk(owner,"organizations",{ids:orgs,enabled:false});
+  assert.equal(firstDisable.status,200);assert.deepEqual(firstDisable.data,bulkCounts(actor,2,1));
+  assert.deepEqual(await member.list(),[]);assert.deepEqual(await visits(member),[]);
+  assert.deepEqual(await admin.list(),[app.key]); // independent direct grant unchanged.
+  const disabledOrgs=await db.organization.findMany({where:{id:{in:orgs}},orderBy:{id:"asc"}});
+  const repeated=await bulk(owner,"organizations",{ids:orgs,enabled:false});
+  assert.deepEqual(repeated.data,bulkCounts(actor,2,0));
+  assert.deepEqual(await db.organization.findMany({where:{id:{in:orgs}},orderBy:{id:"asc"}}),disabledOrgs);
+  assert.deepEqual((await bulk(owner,"organizations",{ids:orgs,enabled:true})).data,bulkCounts(actor,2,2));
+  assert.deepEqual(await member.list(),[app.key]);assert.deepEqual(await visits(member),[[app.key,1]]);
+
+  await db.application.update({where:{key:"lms"},data:{enabled:false}});
+  assert.deepEqual((await bulk(owner,"apps",{keys:["lms",app.key],enabled:false})).data,bulkCounts(actor,2,1));
+  assert.deepEqual(await member.list(),[]);assert.deepEqual(await admin.list(),[]);
+  const disabledApps=await db.application.findMany({where:{key:{in:["lms",app.key]}},orderBy:{key:"asc"}});
+  assert.deepEqual((await bulk(owner,"apps",{keys:["lms",app.key],enabled:false})).data,bulkCounts(actor,2,0));
+  assert.deepEqual(await db.application.findMany({where:{key:{in:["lms",app.key]}},orderBy:{key:"asc"}}),disabledApps);
+  await db.application.create({data:{key:"legacy-bad",name:"Legacy Bad",launchPath:"//evil.invalid",enabled:false}});
+  assert.equal((await bulk(owner,"apps",{keys:[app.key,"legacy-bad"],enabled:true})).status,400);
+  assert.deepEqual(await db.application.findMany({where:{key:{in:["lms",app.key]}},orderBy:{key:"asc"}}),disabledApps);
+  assert.deepEqual((await bulk(owner,"apps",{keys:["lms",app.key],enabled:true})).data,bulkCounts(actor,2,2));
+  assert.deepEqual(await member.list(),[app.key]);assert.deepEqual(await visits(member),[[app.key,1]]);
+  assert.deepEqual(await admin.list(),[app.key]);assert.deepEqual(await visits(admin),[[app.key,1]]);
+  const after=await owner.request(manage);
+  for(const key of ["users","memberships","organization_apps","grants"])assert.deepEqual(after.data[key],before.data[key]);
+  const events=(await auditRead(owner,"?limit=100&outcome=success")).events.filter(e=>e.operation.includes("/bulk-status/"));
+  assert.equal(events.length,6);
+  for(const e of events){
+    assert.equal(e.status.code,200);assert.ok(["application.updated","organization.updated"].includes(e.action));
+    assert.equal(e.changes.length,1);assert.equal(e.changes[0].field,"enabled");assert.notEqual(e.changes[0].from,e.changes[0].to);
+  }
+  assert.equal(await db.appVisit.count({where:{appKey:app.key}}),2);
+});
+
+test("bulk user status rejects current self disable, revokes only changed sessions and preserves accounts/grants/history",async()=>{
+  const owner=await ownerBrowser(),member=new Browser(),admin=new Browser(),zero=new Browser();
+  await member.signIn();await admin.signIn("admin");await zero.signIn("zero");
+  await db.grant.createMany({data:[{userId:users.user.id,appKey:"lms"},{userId:users.admin.id,appKey:"crm"}]});
+  assert.equal((await opened(member,"lms")).status,200);assert.equal((await opened(admin,"crm")).status,200);
+  const ids=[users.user.id,users.admin.id,users.inactive.id],actor=users.superadmin.id;
+  const snapshot=await db.user.findMany({where:{id:{in:[...ids,actor,users.zero.id]}},orderBy:{id:"asc"}});
+  const beforeSessions=await db.session.findMany({orderBy:{digest:"asc"}});
+  const guarded=await bulk(owner,"users",{ids:[actor,users.user.id],active:false});
+  assert.equal(guarded.status,409);assert.equal(guarded.data.code,"self_disable");
+  assert.deepEqual(await db.user.findMany({where:{id:{in:[...ids,actor,users.zero.id]}},orderBy:{id:"asc"} }),snapshot);
+  assert.deepEqual(await db.session.findMany({orderBy:{digest:"asc"}}),beforeSessions);
+  assert.deepEqual((await bulk(owner,"users",{ids,active:false})).data,bulkCounts(actor,3,2));
+  const disabled=await db.user.findMany({where:{id:{in:ids}},orderBy:{id:"asc"}});
+  for(const r of disabled){
+    const prior=snapshot.find(u=>u.id===r.id);
+    assert.equal(r.active,false);assert.equal(r.role,prior.role);assert.equal(r.passwordHash,prior.passwordHash);
+    assert.equal(r.sessionVersion,prior.sessionVersion+(prior.active?1:0));
+    if(!prior.active)assert.deepEqual(r,prior);
+  }
+  assert.equal(await db.session.count({where:{userId:{in:ids}}}),0);
+  assert.equal((await member.request(apps)).status,401);assert.equal((await admin.request(apps)).status,401);
+  assert.equal((await zero.request(state)).data.authenticated,true);
+  assert.equal((await owner.request(state)).data.authenticated,true);
+  assert.deepEqual((await bulk(owner,"users",{ids,active:false})).data,bulkCounts(actor,3,0));
+  assert.deepEqual(await db.user.findMany({where:{id:{in:ids}},orderBy:{id:"asc"}}),disabled);
+  assert.deepEqual((await bulk(owner,"users",{ids,active:true})).data,bulkCounts(actor,3,3));
+  const newMember=new Browser(),newAdmin=new Browser();
+  assert.equal((await newMember.signIn()).status,200);assert.equal((await newAdmin.signIn("admin")).status,200);
+  assert.deepEqual(await newMember.list(),["lms"]);assert.deepEqual(await newAdmin.list(),["crm"]);
+  assert.deepEqual(await visits(newMember),[["lms",1]]);assert.deepEqual(await visits(newAdmin),[["crm",1]]);
+  const history=await auditRead(owner,"?limit=100");
+  const events=history.events.filter(e=>e.operation==="PATCH /portal-api/manage/bulk-status/users");
+  assert.equal(events.filter(e=>e.outcome==="success").length,5);
+  assert.equal(events.filter(e=>e.outcome==="failure"&&e.reason_code==="self_disable"&&e.status.code===409).length,1);
+  assert.equal(await db.grant.count({where:{userId:{in:ids}}}),2);
+  assert.equal(await db.appVisit.count({where:{userId:{in:ids}}}),2);
+});
+
+test("bulk auth and audit rollback is all-or-nothing, and competing usable administrators cannot lock out portal",async()=>{
+  const owner=await ownerBrowser(),member=new Browser(),admin=new Browser();
+  await member.signIn();await admin.signIn("admin");
+  const ids=[users.user.id,users.admin.id];
+  const before=await db.user.findMany({where:{id:{in:ids}},orderBy:{id:"asc"}});
+  const sessions=await db.session.findMany({where:{userId:{in:ids}},orderBy:{digest:"asc"}});
+  const seq=await db.auditSequence.findUniqueOrThrow({where:{id:1}});
+  await db.$executeRawUnsafe("CREATE TRIGGER portal_bulk_audit_fixture_failure BEFORE INSERT ON portal_audit_events FOR EACH ROW SIGNAL SQLSTATE '45000' SET MESSAGE_TEXT = 'isolated bulk audit fixture failure'");
+  try{
+    const denied=await bulk(owner,"users",{ids,active:false});
+    assert.equal(denied.status,503);assert.deepEqual(denied.data,{code:"unavailable"});
+    assert.deepEqual(await db.user.findMany({where:{id:{in:ids}},orderBy:{id:"asc"}}),before);
+    assert.deepEqual(await db.session.findMany({where:{userId:{in:ids}},orderBy:{digest:"asc"}}),sessions);
+    assert.deepEqual(await db.auditSequence.findUniqueOrThrow({where:{id:1}}),seq);
+    assert.equal(await db.auditEvent.count(),0);
+  }finally{await db.$executeRawUnsafe("DROP TRIGGER portal_bulk_audit_fixture_failure");}
+  assert.deepEqual((await bulk(owner,"users",{ids,active:false})).data,bulkCounts(users.superadmin.id,2,2));
+  const events=(await auditRead(owner,"?limit=100")).events;
+  assert.equal(events.length,2);assert.ok(events.every(e=>e.outcome==="success"&&e.action==="user.updated"&&e.status.code===200));
+  const other=await db.user.create({data:{email:"other-bulk-owner@example.invalid",role:"superadmin",passwordHash:await hashPassword(password)}});
+  const second=new Browser();assert.equal((await second.signIn(other.email)).status,200);
+  // Each operator is an actual verified superadmin and tries disabling the other.
+  const outcomes=await Promise.all([
+    bulk(owner,"users",{ids:[other.id],active:false}),
+    bulk(second,"users",{ids:[users.superadmin.id],active:false})
+  ]);
+  assert.ok(outcomes.every(r=>[200,401,403,409,503].includes(r.status)));
+  assert.ok(outcomes.filter(r=>r.status===200).length<=1);
+  assert.ok(await db.user.count({where:{role:"superadmin",active:true,mustChangePassword:false}})>=1);
+  const actualChanges=outcomes.filter(r=>r.status===200).reduce((n,r)=>n+r.data.changed_count,0);
+  assert.equal(await db.auditEvent.count({where:{outcome:"success",operation:"PATCH /portal-api/manage/bulk-status/users"}}),2+actualChanges);
+});
+
 test("managed account temporary password is returned once, requires restricted change and revokes all old sessions",async()=>{
   const owner=await ownerBrowser();
   const details={email:"new-member@example.invalid",display_name:"New Member"};
@@ -1085,6 +1255,10 @@ test("last usable superadmin is protected including pending admins, CLI and conc
   const second=new Browser();
   assert.equal((await second.signIn(created.data.user.email,false,{password:temp})).status,200);
   assert.equal((await second.request(manage)).status,403);
+  const pendingAudit=await second.request(auditRoute);
+  assert.equal(pendingAudit.status,403);assert.equal(pendingAudit.data.code,"password_change_required");
+  const pendingBulk=await mutate(second,"/bulk-status/users","PATCH",{ids:[users.user.id],active:false});
+  assert.equal(pendingBulk.status,403);assert.equal(pendingBulk.data.code,"password_change_required");
   const next=randomBytes(24).toString("hex");
   assert.equal((await second.request(changePassword,{method:"POST",body:{current_password:temp,new_password:next}})).status,204);
   assert.equal((await second.request(state)).data.authenticated,false);

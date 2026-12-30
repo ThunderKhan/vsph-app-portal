@@ -16,6 +16,8 @@
 | D-012 | Authorized | New managed users receive generated temporary password shown once, must change before protected operations, revoke sessions on change and sign in again. No automatic email. Existing local identities/grants/sessions retained by additive migration. |
 | D-013 | Authorized | TCT-010 read-only fully activated superadmin portal audit log, real eligible mutation/outcome events, no legacy backfill, safe fixed operation/changes metadata, keyset snapshot filters and explicit local export. No CRM/LMS product audit or raw logs/secrets. |
 
+| D-014 | Authorized | TCT-011 three administration list exports of selected matching or all matching records, explicit local safe formats; confirmed atomic enable/disable only, 1–100 explicit records, actor/CSRF/self/last-superadmin/app safety, same-transaction actual audit; no mass delete/roles/grants or downstream product change. |
+
 Framework decision: the owner chose the same backend stack as CRM, rather than the initially proposed alternate backend. No previous framework implementation is a deliverable or deployable artifact.
 
 Record open decision resolution with owner, context, tradeoff and verification. No future privilege or production permission inferred.

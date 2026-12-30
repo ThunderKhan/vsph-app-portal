@@ -17,3 +17,6 @@
 
 - **Portal audit event:** actual eligible portal-management outcome with recorded actor, time, affected record, action, result and sanitized change markers. Not product usage, raw server logs or invented historical events.
 - **Audit watermark:** committed sequence ID restricting a filtered multi-page read/export to one stable view; later events are excluded until refresh.
+
+- **Record export scope:** selected rows still matching current filter/search, if selected; otherwise all matching records (entire list when unfiltered), deliberately output locally after current actor and scope verification.
+- **Bulk status update:** atomic enable/disable of explicitly identified portal records, with changed/unchanged counts; not deletion, role/grant edit or downstream product operation.

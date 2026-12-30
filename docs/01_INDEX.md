@@ -1,6 +1,6 @@
 # VSPH App Portal — Documentation Index
 
-**Planning baseline:** 2026-12-30. Confirmed direction: branded portal for permitted CRM/LMS links; authentication/access baseline, dashboard TCT-005, superadmin management TCT-006 and portal audit log TCT-010 are directed. Subsequent specifications outside that scope remain proposals. Existing LMS and CRM are independent systems.
+**Planning baseline:** 2026-12-30. Confirmed direction: branded portal for permitted CRM/LMS links; authentication/access baseline, dashboard TCT-005, superadmin management TCT-006, portal audit log TCT-010, and admin exports/bulk status TCT-011 are directed. Subsequent specifications outside that scope remain proposals. Existing LMS and CRM are independent systems.
 
 | Document | Purpose |
 | --- | --- |
@@ -28,3 +28,5 @@ Start with [AGENTS](../AGENTS.md), [STATE](../STATE.md) and [ENGINEERING](../ENG
 - [Local Docker Compose setup](16_LOCAL_COMPOSE.md): loopback-only portal, one-time private environment, migration/bootstrap, persistence and optional old DB import.
 
 - [17_AUDIT_LOG_CONTRACT](17_AUDIT_LOG_CONTRACT.md) — authorized audit event scope, DTO/security, stable filtered cursor, local export and upgrade/verification.
+
+- [18_ADMIN_EXPORT_BULK_CONTRACT](18_ADMIN_EXPORT_BULK_CONTRACT.md) — selection-aware local record exports, atomic status updates, protections and verification.

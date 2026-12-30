@@ -9,7 +9,12 @@ export type OrganizationApp = { organization_id: number; app_key: string }
 export type AppGrant = { user_id: number; app_key: string; organization_id: number | null }
 export type ManagementSnapshot = { user_id: number; users: ManagedUser[]; organizations: Organization[]; apps: ManagedApp[]; memberships: Membership[]; organization_apps: OrganizationApp[]; grants: AppGrant[] }
 
+export type BulkStatusAction =
+  | {kind:'bulkStatus';target:'organizations';ids:number[];enabled:boolean}
+  | {kind:'bulkStatus';target:'apps';keys:string[];enabled:boolean}
+  | {kind:'bulkStatus';target:'users';ids:number[];active:boolean}
 export type ManagementAction =
+  | BulkStatusAction
   | { kind: 'createUser'; data: { email: string; display_name: string; role: PortalRole } }
   | { kind: 'updateUser'; id: number; data: { display_name?: string | null; role?: PortalRole; active?: boolean } }
   | { kind: 'createOrganization'; data: { key: string; name: string } }
@@ -20,7 +25,7 @@ export type ManagementAction =
   | { kind: 'organizationApp'; orgId: number; appKey: string; add: boolean }
   | { kind: 'directGrant'; userId: number; appKey: string; add: boolean }
   | { kind: 'organizationGrant'; orgId: number; userId: number; appKey: string; add: boolean }
-export type ManagementResult = { kind: 'done' } | { kind: 'createdUser'; user: ManagedUser; temporaryPassword: string }
+export type ManagementResult = {kind:'bulkStatus';selected_count:number;changed_count:number;unchanged_count:number} | { kind: 'done' } | { kind: 'createdUser'; user: ManagedUser; temporaryPassword: string }
 
 function record(value: unknown): Record<string, unknown> {
   if (typeof value !== 'object' || value === null || Array.isArray(value)) throw new Error('Invalid management response')
@@ -91,10 +96,17 @@ export async function getManagement(expectedUserId: number, signal?: AbortSignal
   return {user_id:expectedUserId,users,organizations,apps,memberships,organization_apps,grants}
 }
 
-export async function performManagement(action: ManagementAction, token: string): Promise<ManagementResult> {
+export async function performManagement(action: ManagementAction, token: string,expectedUserId:number): Promise<ManagementResult> {
   let path: string, method: 'POST' | 'PATCH' | 'PUT' | 'DELETE', data: object | undefined
   const appKey = (value: string) => encodeURIComponent(key(value))
   switch(action.kind) {
+    case 'bulkStatus': {
+      const records=action.target==='apps'?action.keys.map(key):action.ids.map(id)
+      if(records.length<1||records.length>100||new Set<string|number>(records).size!==records.length||records.some(x=>typeof x==='number'&&x>2147483647))throw new Error('Invalid bulk selection')
+      path='/bulk-status/'+action.target;method='PATCH'
+      data=action.target==='apps'?{keys:records,enabled:action.enabled}:action.target==='organizations'?{ids:records,enabled:action.enabled}:{ids:records,active:action.active}
+      break
+    }
     case 'createUser': path='/users';method='POST';data=action.data;break
     case 'updateUser': path=`/users/${id(action.id)}`;method='PATCH';data=action.data;break
     case 'createOrganization': path='/organizations';method='POST';data=action.data;break
@@ -107,6 +119,15 @@ export async function performManagement(action: ManagementAction, token: string)
     case 'organizationGrant': path=`/organizations/${id(action.orgId)}/members/${id(action.userId)}/apps/${appKey(action.appKey)}`;method=action.add?'PUT':'DELETE';break
   }
   const response = await request('/portal-api/manage'+path,{method,headers:{'X-CSRFToken':token,...(data?{'Content-Type':'application/json'}:{})},...(data?{body:JSON.stringify(data)}:{})})
+  if(action.kind==='bulkStatus'){
+    if(response.status!==200)throw new Error('Unconfirmed bulk update')
+    const result=record(await response.json()), selected=action.target==='apps'?action.keys.length:action.ids.length
+    if(id(result.user_id)!==expectedUserId)throw new PortalActorMismatchError()
+    const count=(value:unknown)=>{if(typeof value!=='number'||!Number.isInteger(value)||value<0||value>selected)throw new Error('Unconfirmed bulk update');return value}
+    const selected_count=count(result.selected_count),changed_count=count(result.changed_count),unchanged_count=count(result.unchanged_count)
+    if(selected_count!==selected||changed_count+unchanged_count!==selected)throw new Error('Unconfirmed bulk update')
+    return {kind:'bulkStatus',selected_count,changed_count,unchanged_count}
+  }
   if (action.kind==='createUser') {
     if (response.status!==201) throw new Error('Unconfirmed user creation')
     const result=record(await response.json()), created=user(result.user)
@@ -121,6 +142,7 @@ export async function performManagement(action: ManagementAction, token: string)
 
 export function managementError(error: unknown): string {
   if (error instanceof PortalApiError) {
+    if(error.code==='self_disable')return 'Your current account cannot be disabled. Deselect it and try again.'
     if (error.code==='last_superadmin') return 'Keep at least one active super admin who has completed the required password change.'
     if (error.status===409) return 'That entry already exists or changed. Refresh the list and try again.'
     if (error.status===400) return 'Check the entered details and try again.'
