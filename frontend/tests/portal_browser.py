@@ -85,6 +85,29 @@ def main():
             page.wait_for_function("document.querySelector('.intro-artwork img')?.complete && document.querySelector('.intro-artwork img')?.naturalWidth > 0")
             assert page.locator(".intro-artwork img").get_attribute("alt") == ""
             assert page.locator(".intro-artwork img").get_attribute("src").startswith("/branding/")
+            def assert_artwork_layout():
+                art = page.locator(".intro-artwork img")
+                if page.viewport_size["width"] <= 660:
+                    assert not art.is_visible()
+                    return
+                art_box = art.bounding_box()
+                frame_box = page.locator(".intro-artwork").bounding_box()
+                copy_box = page.locator(".intro-copy").bounding_box()
+                content_box = page.locator(".intro-content").bounding_box()
+                panel_box = page.locator(".signin-panel").bounding_box()
+                assert abs(art_box["width"] - content_box["width"]) <= 1
+                assert abs(art_box["height"] / art_box["width"] - 380 / 800) < .01
+                assert art_box["y"] >= copy_box["y"] + copy_box["height"]
+                assert art_box["x"] + art_box["width"] <= panel_box["x"]
+                # Meaningful base ends at pixel 325 of a 380px transparent asset;
+                # only the empty trailing margin is clipped, not the doorway.
+                assert abs(frame_box["height"] / art_box["width"] - 332 / 800) < .01
+                base_y = art_box["y"] + art_box["height"] * 325 / 380
+                panel_bottom = panel_box["y"] + panel_box["height"]
+                assert abs(frame_box["y"] + frame_box["height"] - panel_bottom) <= 1
+                assert 0 <= panel_bottom - base_y <= 6
+            assert_artwork_layout()
+            assert page.locator(".intro-artwork img").bounding_box()["width"] >= 480
             assert not page.get_by_text("Preview only. Use fictional credentials.").count()
             assert not page.get_by_text("UI preview", exact=True).count()
             assert not page.get_by_text("App Portal", exact=True).count()
@@ -163,30 +186,60 @@ def main():
             remember = page.get_by_role("checkbox", name="Remember me")
             assert not remember.is_checked()
             assert remember.get_attribute("name") is None
-            frame = page.locator(".neon-checkbox__frame")
-            checkmark = frame.locator(".neon-checkbox__check")
-            assert frame.bounding_box()["width"] == 30 and frame.bounding_box()["height"] == 30
+            frame = page.locator(".bounce-checkbox__frame")
+            checkmark = frame.locator(".bounce-checkbox__tick path")
+            box = frame.locator(".bounce-checkbox__box")
+            fill = frame.locator(".bounce-checkbox__fill")
+            label = page.locator(".remember-option > span").last
+            assert frame.bounding_box()["width"] == 16 and frame.bounding_box()["height"] == 16
             assert frame.get_attribute("aria-hidden") == "true"
-            assert frame.locator(".neon-checkbox__particles > span").count() == 12
-            assert frame.locator(".neon-checkbox__rings > span").count() == 3
-            assert frame.locator(".neon-checkbox__sparks > span").count() == 4
-            assert frame.locator(".neon-checkbox__borders > span").count() == 4
-            assert checkmark.evaluate("el=>parseFloat(getComputedStyle(el).strokeDashoffset)") == 40
+            assert frame.evaluate("el=>parseFloat(getComputedStyle(el).borderRadius)") == 2
+            assert label.evaluate("el=>parseFloat(getComputedStyle(el).fontSize)") == 16
+            assert label.evaluate("el=>getComputedStyle(el).textDecorationLine") == "none"
+            assert checkmark.get_attribute("d") == "M5 14L8.5 17.5L19 6.5"
+            assert checkmark.get_attribute("pathLength") == "1"
+            assert checkmark.evaluate("el=>parseFloat(getComputedStyle(el).strokeDashoffset)") == 1
+            assert box.evaluate("el=>getComputedStyle(el).backgroundColor") == "rgb(255, 255, 255)"
+            assert "rgb(0, 37, 90)" in box.evaluate("el=>getComputedStyle(el).boxShadow")
+            assert fill.evaluate("el=>new DOMMatrix(getComputedStyle(el).transform).a") == 0
+            # Navy outline on white and white check on VSPH blue exceed AA non-text contrast.
+            for color in ([0, 37, 90], [0, 105, 200]):
+                contrast = page.evaluate("""color => {
+                  const channels=color.map(v=>v/255).map(v=>v<=.04045?v/12.92:((v+.055)/1.055)**2.4);
+                  return 1.05/(.2126*channels[0]+.7152*channels[1]+.0722*channels[2]+.05);
+                }""", color)
+                assert contrast >= 3, (color, contrast)
             remember.focus()
             assert frame.evaluate("el=>getComputedStyle(el).outlineStyle !== 'none'")
-            remember.check()
+            page.evaluate("document.activeElement?.blur()")
+            if page.evaluate("matchMedia('(hover: hover) and (pointer: fine)').matches"):
+                idle_border = box.evaluate("el=> getComputedStyle(el).boxShadow")
+                remember.hover()
+                page.wait_for_function("baseline => getComputedStyle(document.querySelector('.bounce-checkbox__box')).boxShadow !== baseline", arg=idle_border)
+                page.mouse.down()
+                page.wait_for_function("Math.abs(new DOMMatrix(getComputedStyle(document.querySelector('.bounce-checkbox__frame')).transform).a - .95) < .005")
+                page.mouse.up()
+            else:
+                remember.check()
             assert remember.is_checked()
-            page.wait_for_function("parseFloat(getComputedStyle(document.querySelector('.neon-checkbox__check')).strokeDashoffset) === 0")
-            assert frame.locator(".neon-checkbox__borders > span").first.evaluate("el=>getComputedStyle(el).animationDuration") == "2s"
-            assert frame.locator(".neon-checkbox__particles > span").first.evaluate("el=>getComputedStyle(el).animationDuration") == "0.6s"
+            page.wait_for_function("parseFloat(getComputedStyle(document.querySelector('.bounce-checkbox__tick path')).strokeDashoffset) === 0")
+            page.wait_for_function("new DOMMatrix(getComputedStyle(document.querySelector('.bounce-checkbox__fill')).transform).a === 1")
+            assert fill.evaluate("el=>getComputedStyle(el).backgroundColor") == "rgb(0, 105, 200)"
+            assert checkmark.evaluate("el=>getComputedStyle(el).stroke") == "rgb(255, 255, 255)"
+            assert label.evaluate("el=>getComputedStyle(el).opacity") == "1"
+            assert label.evaluate("el=>getComputedStyle(el).textDecorationLine") == "none"
             if screenshots:
+                page.evaluate("document.activeElement?.blur()")
                 page.screenshot(path=str(output / "portal-login-checkbox-checked.png"), full_page=True)
             page.emulate_media(reduced_motion="reduce")
-            assert frame.locator(".neon-checkbox__borders > span").first.evaluate("el=>getComputedStyle(el).animationName") == "none"
+            assert box.evaluate("el=>getComputedStyle(el).animationName") == "none"
+            assert fill.evaluate("el=>getComputedStyle(el).transitionDuration") == "0s"
             assert checkmark.evaluate("el=>parseFloat(getComputedStyle(el).strokeDashoffset)") == 0
             page.emulate_media(reduced_motion="no-preference")
             assert page.evaluate("localStorage.length===0 && sessionStorage.length===0")
             remember.uncheck()
+            page.wait_for_function("new DOMMatrix(getComputedStyle(document.querySelector('.bounce-checkbox__fill')).transform).a === 0")
+            assert box.evaluate("el=>getComputedStyle(el).backgroundColor") == "rgb(255, 255, 255)"
             remember.focus()
             page.keyboard.press("Space")
             assert remember.is_checked()
@@ -288,6 +341,7 @@ def main():
             for width, height in ((1366, 768), (768, 1024), (390, 844), (320, 640)):
                 page.set_viewport_size({"width": width, "height": height})
                 page.get_by_role("heading", name="Sign in to VSPH").wait_for()
+                assert_artwork_layout()
                 assert page.evaluate("document.documentElement.scrollWidth<=window.innerWidth"), width
                 assert page.get_by_role("button", name="Sign in", exact=True).is_visible(), width
                 for selector in ("#email", "#password"):
@@ -307,7 +361,7 @@ def main():
             assert not external, external
             assert not writes, writes
             browser.close()
-        print("PASS: canonical /login, root/slash aliases, direct reload, unknown-route recovery; desktop, tablet and mobile layout; VSPH artwork/fav; local password reveal/aria-controls; inline validation and recovery; ≥16px inputs/44px eye target; ephemeral animated native remember-me (reference geometry, effects and reduced motion) and truthful no-send feedback; contrast/focus, static panel, corners/fallback, reduced motion; zero submissions/storage/cookies/remote requests.")
+        print("PASS: canonical /login, root/slash aliases, direct reload, unknown-route recovery; desktop, tablet and mobile layout; VSPH artwork/full-width base alignment/fav; local password reveal/aria-controls; inline validation and recovery; ≥16px inputs/44px eye target; ephemeral animated native remember-me (16px bounce, empty unchecked outline, unchanged label, checked effects and reduced motion) and truthful no-send feedback; contrast/focus, static panel, corners/fallback, reduced motion; zero submissions/storage/cookies/remote requests.")
     finally:
         server.terminate()
         server.wait(timeout=10)
