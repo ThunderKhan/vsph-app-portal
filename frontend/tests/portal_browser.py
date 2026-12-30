@@ -93,11 +93,13 @@ def main():
                 art_box = art.bounding_box()
                 frame_box = page.locator(".intro-artwork").bounding_box()
                 copy_box = page.locator(".intro-copy").bounding_box()
-                content_box = page.locator(".intro-content").bounding_box()
+                intro_box = page.locator(".portal-intro").bounding_box()
                 panel_box = page.locator(".signin-panel").bounding_box()
-                assert abs(art_box["width"] - content_box["width"]) <= 1
+                assert abs(art_box["width"] - (intro_box["width"] - 18)) <= 1
+                assert abs(art_box["x"] - intro_box["x"] - 9) <= 1
                 assert abs(art_box["height"] / art_box["width"] - 380 / 800) < .01
-                assert art_box["y"] >= copy_box["y"] + copy_box["height"]
+                # Significant artwork starts at y65 of the original asset.
+                assert art_box["y"] + art_box["height"] * 65 / 380 - (copy_box["y"] + copy_box["height"]) >= 30
                 assert art_box["x"] + art_box["width"] <= panel_box["x"]
                 # Meaningful base ends at pixel 325 of a 380px transparent asset;
                 # only the empty trailing margin is clipped, not the doorway.
@@ -107,7 +109,10 @@ def main():
                 assert abs(frame_box["y"] + frame_box["height"] - panel_bottom) <= 1
                 assert 0 <= panel_bottom - base_y <= 6
             assert_artwork_layout()
-            assert page.locator(".intro-artwork img").bounding_box()["width"] >= 480
+            art = page.locator(".intro-artwork img").bounding_box()
+            # Visible doorway bounds are x43..757 in the 800px asset.
+            assert 570 <= art["width"] * (757 - 43) / 800 <= 580
+            assert 40 <= art["x"] + art["width"] * 43 / 800 <= 50
             assert not page.get_by_text("Preview only. Use fictional credentials.").count()
             assert not page.get_by_text("UI preview", exact=True).count()
             assert not page.get_by_text("App Portal", exact=True).count()

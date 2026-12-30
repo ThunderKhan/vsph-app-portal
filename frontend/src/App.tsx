@@ -37,9 +37,9 @@ function Intro() {
     <div className="intro-content">
       <h1 id="intro-heading">Your work,<br />{' '}in one <em>place.</em></h1>
       <p className="intro-copy">Sign in to access the VSPH apps assigned to your account.</p>
-      <div className="intro-artwork" aria-hidden="true">
-        <img src="/branding/portal-abstract.webp" alt="" width="800" height="380" decoding="async" />
-      </div>
+    </div>
+    <div className="intro-artwork" aria-hidden="true">
+      <img src="/branding/portal-abstract.webp" alt="" width="800" height="380" decoding="async" />
     </div>
   </aside>
 }
