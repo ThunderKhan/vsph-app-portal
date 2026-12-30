@@ -170,8 +170,21 @@ def main():
         with urllib.request.urlopen(urllib.request.Request(API + "/session", headers={"Cookie":duplicate}), timeout=5) as response:
             assert response.status == 200 and json.load(response)["authenticated"] is False
         assert snapshot(context)["user_id"] == owner_id
-        # Direct history route is served by the production build's SPA fallback.
-        page.goto(ORIGIN + "/admin", wait_until="domcontentloaded")
+        # Legacy Access bookmark canonically becomes Users; a collapsed rail
+        # opens the disclosure and only its three real navigation destinations.
+        page.goto(ORIGIN + "/admin/access", wait_until="domcontentloaded")
+        page.wait_for_url(ORIGIN + "/admin/users")
+        page.get_by_role("heading", name="Users", exact=True).wait_for()
+        nav = page.get_by_role("navigation", name="Main navigation")
+        disclosure = nav.get_by_role("button", name="Administration", exact=True)
+        assert disclosure.get_attribute("aria-expanded") == "false"
+        disclosure.click()
+        assert disclosure.get_attribute("aria-expanded") == "true"
+        assert nav.locator("#dashboard-admin-links a").all_text_contents() == ["Organizations", "Applications", "Users"]
+        assert nav.get_by_role("link", name="Users", exact=True).get_attribute("aria-current") == "page"
+        assert not page.locator(".admin-tabs").count()
+        nav.get_by_role("link", name="Organizations", exact=True).click()
+        page.wait_for_url(ORIGIN + "/admin")
         page.get_by_role("heading", name="Organizations", exact=True).wait_for()
         page.get_by_role("button", name="Add organization", exact=True).click()
         modal = page.locator("dialog[open]")
@@ -181,6 +194,55 @@ def main():
         modal.wait_for(state="hidden")
         page.get_by_role("row", name=ORG, exact=False).wait_for()
         saved = next(item for item in snapshot(context)["organizations"] if item["key"] == "compose-smoke-org")
+        # Real per-user access route: organization availability and separate
+        # membership, explicit scoped/direct grants, revoke and reload.
+        page.get_by_role("button", name="Manage " + ORG, exact=True).click()
+        organization = page.get_by_role("region", name=ORG + " organization resources")
+        organization.get_by_label("Make an app available").select_option("lms")
+        organization.get_by_role("button", name="Add app", exact=True).click()
+        page.get_by_text("App made available. No access granted yet.", exact=True).wait_for()
+        nav.get_by_role("link", name="Applications", exact=True).click()
+        page.wait_for_url(ORIGIN + "/admin/applications")
+        page.get_by_role("heading", name="Applications", exact=True).wait_for()
+        page.get_by_role("region", name="Application registry").wait_for()
+        nav.get_by_role("link", name="Users", exact=True).click()
+        page.wait_for_url(ORIGIN + "/admin/users")
+        page.get_by_role("button", name="Create user", exact=True).click()
+        modal = page.locator("dialog[open]")
+        user_email = "compose-reader@example.test"
+        modal.get_by_label("Email", exact=True).fill(user_email)
+        modal.get_by_label("Display name", exact=True).fill("Compose Reader")
+        modal.get_by_role("button", name="Create user", exact=True).click()
+        page.get_by_role("dialog", name="User created").wait_for()
+        assert page.locator("#temporary-password").get_attribute("type") == "password"
+        # Do not read, log, screenshot or persist the synthetic temp credential.
+        page.get_by_role("dialog", name="User created").get_by_role("button", name="Done", exact=True).click()
+        page.locator("#temporary-password").wait_for(state="detached")
+        user = next(item for item in snapshot(context)["users"] if item["email"] == user_email)
+        details_path = "/admin/users/" + str(user["id"])
+        page.get_by_role("button", name="Manage access for " + user_email, exact=True).click()
+        page.wait_for_url(ORIGIN + details_path)
+        page.get_by_role("heading", name="User access", exact=True).wait_for()
+        access = page.get_by_role("region", name="Account access")
+        access.wait_for()
+        assert nav.get_by_role("link", name="Users", exact=True).get_attribute("aria-current") == "location"
+        access.get_by_label("Organization", exact=True).select_option(str(saved["id"]))
+        access.get_by_role("button", name="Add membership", exact=True).click()
+        page.get_by_text("Membership added. No app access granted yet.", exact=True).wait_for()
+        access.get_by_label("Organization and app", exact=True).select_option(str(saved["id"]) + ":lms")
+        access.get_by_role("button", name="Grant app access", exact=True).click()
+        page.get_by_text("Organization app access granted.", exact=True).wait_for()
+        access.get_by_label("App", exact=True).select_option("crm")
+        access.get_by_role("button", name="Grant direct access", exact=True).click()
+        page.get_by_text("Direct access granted.", exact=True).wait_for()
+        access.get_by_role("button", name="Revoke direct access to VSPH CRM", exact=True).click()
+        page.locator("dialog[open]").get_by_role("button", name="Revoke grant", exact=True).click()
+        page.get_by_text("Direct grant revoked.", exact=True).wait_for()
+        page.goto(ORIGIN + details_path, wait_until="domcontentloaded")
+        page.get_by_role("region", name="Account access").get_by_role("button", name="Revoke VSPH LMS through " + ORG, exact=True).wait_for()
+        page.get_by_role("link", name="Back to users", exact=True).click()
+        page.wait_for_url(ORIGIN + "/admin/users")
+        print("PASS actual sidebar disclosure, legacy bookmark, nested user access, organization availability, explicit scoped/direct grants and revoke", flush=True)
         print("PASS real Docker cold start, login with ~29 KiB localhost cookies, CSRF and duplicate cookie rejection, private ports, proxy host/origin, management mutation", flush=True)
 
         cold_logs = compose("logs", "--no-color", "provision", "backend", "frontend", capture=True)
@@ -196,7 +258,9 @@ def main():
         page.get_by_role("row", name=ORG, exact=False).wait_for()
         retained = snapshot(context)
         assert retained["user_id"] == owner_id
-        assert len(retained["users"]) == 1 and retained["users"][0]["email"] == OWNER
+        assert len(retained["users"]) == 2 and {item["email"] for item in retained["users"]} == {OWNER,user_email}
+        assert any(grant["user_id"]==user["id"] and grant["app_key"]=="lms" and grant["organization_id"]==saved["id"] for grant in retained["grants"])
+        assert not any(grant["user_id"]==user["id"] and grant["app_key"]=="crm" and grant["organization_id"] is None for grant in retained["grants"])
         assert any(item["id"] == saved["id"] and item["key"] == "compose-smoke-org" for item in retained["organizations"])
         # Explicitly prove existing password still works after attempted altered bootstrap.
         fresh = browser.new_context()

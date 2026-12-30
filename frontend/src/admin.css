@@ -2,13 +2,12 @@
    forced credential-change surface. Existing sign-in and dashboard stay intact. */
 .portal-admin { min-width:0; color:var(--dashboard-text,#182230); }
 .portal-admin h1,.portal-password-change h1 { color:var(--vsph-navy); font-size:clamp(25px,2vw,32px); line-height:1.2; margin:0 0 8px; letter-spacing:-.02em; }
-.admin-intro,.admin-page-header p,.admin-help,.admin-confirm-copy,.portal-password-panel>p { color:var(--muted); line-height:1.5; margin:0; }
-.admin-tabs { display:flex; gap:4px; flex-wrap:wrap; margin:24px 0; border-bottom:1px solid var(--line); padding-bottom:4px; }
-.portal-admin .admin-tabs a { display:flex; align-items:center; min-height:42px; padding:8px 13px; border-radius:6px; color:var(--muted); font-weight:600; }
-.portal-admin .admin-tabs a[aria-current="page"] { color:var(--vsph-core-blue); background:var(--tint); }
+.admin-page-header p,.admin-help,.admin-confirm-copy,.portal-password-panel>p { color:var(--muted); line-height:1.5; margin:0; }
 .admin-page-header { display:flex; align-items:flex-start; flex-wrap:wrap; justify-content:space-between; gap:14px; margin:0 0 20px; }
 .admin-page-header>div { min-width:0; flex:1 1 280px; }
-.admin-page-header h2 { margin:0 0 5px; font-size:20px; color:var(--ink); font-weight:650; }
+.admin-page-header h1 { margin:0 0 5px; }
+.admin-back-link { display:inline-flex; align-items:center; gap:6px; min-height:36px; margin:0 0 12px; font-size:14px; font-weight:600; color:var(--vsph-core-blue)!important; }
+.admin-back-link:hover { text-decoration:underline; }
 .admin-primary,.admin-secondary,.admin-danger,.admin-icon-button,.admin-link-action,.admin-reveal { display:inline-flex; justify-content:center; align-items:center; gap:7px; border-radius:6px; min-height:38px; font:inherit; font-size:14px; font-weight:600; cursor:pointer; transition:background-color 150ms,color 150ms; }
 .admin-primary,.admin-danger,.admin-secondary { padding:8px 13px; white-space:nowrap; }
 .admin-primary { background:var(--vsph-navy); color:#fff; border:1px solid var(--vsph-navy); }
@@ -19,7 +18,7 @@
 .admin-danger-text { color:var(--error); }
 .admin-primary svg,.admin-secondary svg,.admin-danger svg { width:18px; height:18px; }
 .admin-primary:hover:not(:disabled) { background:var(--vsph-core-blue); border-color:var(--vsph-core-blue); }
-.admin-secondary:hover:not(:disabled),.admin-icon-button:hover:not(:disabled),.admin-reveal:hover:not(:disabled),.admin-link-action:hover:not(:disabled),.admin-tabs a:hover { background:var(--tint); }
+.admin-secondary:hover:not(:disabled),.admin-icon-button:hover:not(:disabled),.admin-reveal:hover:not(:disabled),.admin-link-action:hover:not(:disabled) { background:var(--tint); }
 .admin-danger:hover:not(:disabled) { background:#fbeef0; }
 .admin-table-wrap { border:1px solid var(--line); border-radius:8px; max-width:100%; overflow-x:auto; background:#fff; }
 .admin-table-wrap table { width:100%; min-width:660px; border-collapse:collapse; text-align:left; font-size:14px; }
@@ -50,10 +49,10 @@
 .admin-inline-note { background:var(--surface); border:1px solid var(--line); border-radius:6px; padding:12px; color:var(--muted); line-height:1.5; margin:0 0 16px; }
 .admin-detail { border:1px solid var(--line); border-radius:8px; padding:20px; margin-top:22px; background:white; min-width:0; }
 .admin-detail-heading { display:flex; flex-wrap:wrap; justify-content:space-between; gap:8px; align-items:center; margin-bottom:8px; }
-.admin-detail-heading h3 { margin:0;color:var(--vsph-navy); font-size:18px; overflow-wrap:anywhere; }
+.admin-detail-heading h2 { margin:0;color:var(--vsph-navy); font-size:18px; overflow-wrap:anywhere; }
 .admin-detail-grid { margin-top:20px; display:grid; grid-template-columns:repeat(2,minmax(0,1fr)); gap:24px; }
 .admin-detail-grid>div { min-width:0; border-top:1px solid var(--line); padding-top:12px; }
-.admin-detail-grid h4 { color:var(--ink); margin:0 0 12px; font-size:15px; font-weight:650; }
+.admin-detail-grid h3 { color:var(--ink); margin:0 0 12px; font-size:15px; font-weight:650; }
 .admin-detail-wide { grid-column:1/-1; }
 .admin-association-list { margin:0 0 14px; padding:0; list-style:none; }
 .admin-association-list li { display:flex; align-items:center; justify-content:space-between; gap:8px; border-bottom:1px solid var(--line); min-height:42px; }
@@ -62,7 +61,9 @@
 .admin-association-add { display:flex; align-items:flex-end; flex-wrap:wrap; gap:10px; margin-top:12px; }
 .admin-association-add .admin-field { flex:1 1 180px; margin:0; }
 .admin-association-add button { min-height:44px; }
-.admin-user-select { max-width:480px; margin:0 0 20px; }
+.admin-user-detail { margin-top:0; }
+.admin-user-detail .admin-detail-heading>div { min-width:0; }
+.admin-user-detail .admin-detail-heading .admin-help { margin-top:4px; }
 .admin-field { display:flex; flex-direction:column; gap:6px; margin-bottom:16px; min-width:0; }
 .admin-field label { color:var(--ink); font-size:14px; font-weight:600; }
 .admin-field input,.admin-field select,.admin-field textarea { width:100%; min-width:0; min-height:44px; padding:10px 12px; border:1px solid #78879b; border-radius:6px; background:white; color:var(--ink); font:inherit; font-size:16px; }
@@ -89,7 +90,7 @@
 .admin-sr-only { position:absolute;width:1px;height:1px;padding:0;margin:-1px;overflow:hidden;clip:rect(0,0,0,0);white-space:nowrap;border:0; }
 .portal-admin :is(button,input,select,textarea,a,[tabindex]):focus-visible,.admin-dialog :is(button,input,select,textarea):focus-visible,.portal-password-panel :is(button,input):focus-visible { outline:2px solid var(--vsph-core-blue);outline-offset:2px; }
 @supports (corner-shape:squircle) and (border-radius:calc(1px * 1.840896415)) {
-  .admin-primary,.admin-secondary,.admin-danger,.admin-icon-button,.admin-link-action,.admin-reveal,.admin-field input,.admin-field select,.admin-field textarea,.admin-tabs a { corner-shape:squircle;border-radius:calc(6px * 1.840896415); }
+  .admin-primary,.admin-secondary,.admin-danger,.admin-icon-button,.admin-link-action,.admin-reveal,.admin-field input,.admin-field select,.admin-field textarea { corner-shape:squircle;border-radius:calc(6px * 1.840896415); }
   .admin-table-wrap,.admin-detail,.admin-empty { corner-shape:squircle;border-radius:calc(8px * 1.840896415); }
   .admin-dialog { corner-shape:squircle;border-radius:calc(12px * 1.840896415); }
   .portal-password-panel { corner-shape:squircle;border-radius:calc(16px * 1.840896415); }
@@ -97,12 +98,10 @@
 @media(max-width:900px) { .admin-detail-grid { grid-template-columns:minmax(0,1fr); } }
 @media(max-width:540px) {
   .admin-page-header>div { flex-basis:100%; }
-  .admin-tabs { margin:18px 0; }
-  .portal-admin .admin-tabs a { padding-inline:10px; font-size:13px;min-height:44px; }
   .admin-detail,.admin-dialog,.portal-password-panel { padding:18px; }
   .admin-association-add button,.admin-association-add .admin-field { width:100%; }
 }
-@media(pointer:coarse) { .admin-primary,.admin-secondary,.admin-danger,.admin-icon-button,.admin-link-action,.admin-reveal { min-height:44px; } .admin-icon-button,.admin-reveal { width:44px;min-width:44px; } }
+@media(pointer:coarse) { .admin-back-link { min-height:44px; } .admin-primary,.admin-secondary,.admin-danger,.admin-icon-button,.admin-link-action,.admin-reveal { min-height:44px; } .admin-icon-button,.admin-reveal { width:44px;min-width:44px; } }
 @media(prefers-reduced-motion:reduce){.portal-admin *,.admin-dialog *,.portal-password-panel *{transition:none;animation:none;}}
 
 .admin-form-fields { border:0; padding:0; margin:0; min-width:0; }

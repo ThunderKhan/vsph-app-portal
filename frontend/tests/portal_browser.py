@@ -761,7 +761,7 @@ def main():
                       const side=box(shell.querySelector('.dashboard-sidebar'));
                       const scroll=shell.querySelector('.dashboard-nav-scroll');
                       const pad=parseFloat(getComputedStyle(scroll).paddingLeft);
-                      const rows=Array.from(scroll.querySelectorAll('.dashboard-general-group .dashboard-nav-row'));
+                      const rows=Array.from(scroll.querySelectorAll('.dashboard-general-group > .dashboard-nav-group > li > .dashboard-nav-row'));
                       const leading=rows.map(row=>box(row.querySelector('svg,.dashboard-app-mark')));
                       const labels=rows.map(row=>box(row.querySelector('.dashboard-nav-label')));
                       const trailing=Array.from(scroll.querySelectorAll('.dashboard-nav-trailing')).map(box);

@@ -1,7 +1,7 @@
 import { Component, lazy, Suspense, useCallback, useEffect, useId, useRef, useState, type FormEvent, type KeyboardEvent, type MouseEvent, type ReactNode, type RefObject } from 'react'
 import { getApps, getFrequentApps, getSession, isExpired, launchApp, PortalActorMismatchError, PortalApiError, signOut } from './portal-api'
 import type { AuthenticatedSession, FrequentApp, PortalApp, PortalSession } from './portal-api'
-import { isAdminRoute, type DashboardRoute } from './portal-routes'
+import { adminSectionRoute, isAdminRoute, type DashboardRoute } from './portal-routes'
 import { SidebarIcon } from '@phosphor-icons/react/Sidebar'
 import { SidebarSimpleIcon } from '@phosphor-icons/react/SidebarSimple'
 import { HouseIcon } from '@phosphor-icons/react/House'
@@ -75,6 +75,11 @@ const navigation = [
   { route: '/recent', name: 'Recent', icon: 'recent' },
   { route: '/apps', name: 'All apps', icon: 'grid' },
   { route: '/settings', name: 'Settings', icon: 'settings' },
+] as const
+const administrationNavigation = [
+  { route: '/admin', name: 'Organizations' },
+  { route: '/admin/applications', name: 'Applications' },
+  { route: '/admin/users', name: 'Users' },
 ] as const
 
 function localNavigation(event: MouseEvent<HTMLAnchorElement>, navigate: () => void) {
@@ -241,6 +246,10 @@ export default function Dashboard({ session, route, onNavigate, refreshSession, 
   const searchModifier = applePlatform ? '⌘' : 'Ctrl'
   const narrow = useNarrow(), [mobileOpen, setMobileOpen] = useState(false)
   const isCollapsed = narrow ? !mobileOpen : desktopCollapsed
+  const [adminOpen, setAdminOpen] = useState(() => isAdminRoute(route))
+  const adminActive = isAdminRoute(route)
+  const showAdminLinks = adminOpen && !isCollapsed
+  const selectedAdminSection = adminActive ? adminSectionRoute(route) : null
   const toggle = useRef<HTMLButtonElement>(null)
   const sidebar = useRef<HTMLElement>(null)
   const searchInput = useRef<HTMLInputElement>(null)
@@ -302,6 +311,18 @@ export default function Dashboard({ session, route, onNavigate, refreshSession, 
   useEffect(() => {
     if (!narrow) setMobileOpen(false)
   }, [narrow])
+  useEffect(() => {
+    if (isAdminRoute(route)) setAdminOpen(true)
+  }, [route])
+  const toggleAdministration = useCallback(() => {
+    if (isCollapsed) {
+      setAdminOpen(true)
+      if (narrow) setMobileOpen(true)
+      else onDesktopCollapsed(false)
+      return
+    }
+    setAdminOpen(value => !value)
+  }, [isCollapsed, narrow, onDesktopCollapsed])
   const toggleSidebar = useCallback(() => {
     if (!isCollapsed) {
       pendingSearchFocus.current = false
@@ -330,7 +351,7 @@ export default function Dashboard({ session, route, onNavigate, refreshSession, 
       if (!narrow || !mobileOpen) return
       if (event.key === 'Escape') { event.preventDefault(); setMobileOpen(false); toggle.current?.focus(); return }
       if (event.key === 'Tab') {
-        const nodes = Array.from(sidebar.current?.querySelectorAll<HTMLElement>('a[href],button:not([disabled]),input:not([disabled])') ?? []).filter(el => el.tabIndex >= 0 && el.getClientRects().length > 0)
+        const nodes = Array.from(sidebar.current?.querySelectorAll<HTMLElement>('a[href],button:not([disabled]),input:not([disabled])') ?? []).filter(el => el.tabIndex >= 0 && el.getClientRects().length > 0 && !el.closest('[inert],[aria-hidden="true"]'))
         if (!nodes.length) return
         const active = document.activeElement
         if (event.shiftKey && active === nodes[0]) { event.preventDefault(); nodes[nodes.length - 1].focus() }
@@ -408,10 +429,19 @@ export default function Dashboard({ session, route, onNavigate, refreshSession, 
           : <AppSearch query={query} setQuery={setQuery} matches={matches} catalogKind={catalog.kind} busy={isBusy} showAll={() => go('/apps', true)} launch={key => void launch(key)} field={searchInput} retry={reload} searchModifier={searchModifier} />}
       </div>
       <nav className="dashboard-nav-scroll" aria-label="Main navigation">
-        <div className="dashboard-nav-appgroup dashboard-general-group"><p className="dashboard-nav-heading dashboard-general-heading"><span className="dashboard-heading-label">General</span><span className="dashboard-general-divider" aria-hidden="true" /></p><ul className="dashboard-nav-group">{[...navigation,...(session.user.role==='superadmin'?[{route:'/admin',name:'Administration',icon:'administration'} as const]:[])].map(item => {
-          const active=route===item.route || (item.route==='/admin' && isAdminRoute(route))
+        <div className="dashboard-nav-appgroup dashboard-general-group"><p className="dashboard-nav-heading dashboard-general-heading"><span className="dashboard-heading-label">General</span><span className="dashboard-general-divider" aria-hidden="true" /></p><ul className="dashboard-nav-group">{navigation.map(item => {
+          const active = route === item.route
           return <li key={item.route}><a href={item.route} className="dashboard-nav-row" aria-current={active?'page':undefined} aria-label={item.name} title={isCollapsed ? item.name : undefined} onClick={event => localNavigation(event, () => go(item.route))}><Icon name={item.icon} active={active} /><span className="dashboard-nav-label">{item.name}</span></a></li>
-        })}</ul></div>
+        })}
+        {session.user.role === 'superadmin' && <li className="dashboard-admin-group">
+          <button className="dashboard-nav-row dashboard-nav-app dashboard-admin-toggle" type="button" data-active={adminActive} aria-label="Administration" title={isCollapsed ? 'Administration' : undefined} aria-expanded={showAdminLinks} aria-controls="dashboard-admin-links" onClick={toggleAdministration}>
+            <Icon name="administration" active={adminActive} /><span className="dashboard-nav-label">Administration</span><Icon name="chevron" className="dashboard-nav-trailing" />
+          </button>
+          <div className="dashboard-admin-links" id="dashboard-admin-links" data-open={showAdminLinks} inert={!showAdminLinks} aria-hidden={!showAdminLinks || undefined}>
+            <ul className="dashboard-nav-group dashboard-admin-inner">{administrationNavigation.map(item => <li key={item.route}><a className="dashboard-nav-row dashboard-admin-child" href={item.route} aria-current={route === item.route ? 'page' : selectedAdminSection === item.route ? 'location' : undefined} onClick={event => localNavigation(event, () => go(item.route))}><span className="dashboard-nav-label">{item.name}</span></a></li>)}</ul>
+          </div>
+        </li>}
+        </ul></div>
         {authorized.length > 0 && <div className="dashboard-nav-applications" inert={isCollapsed} aria-hidden={isCollapsed || undefined}><div className="dashboard-nav-appgroup dashboard-applications-inner"><p className="dashboard-nav-heading">Applications</p><ul className="dashboard-nav-group">{authorized.map(app => <li key={app.key}>
           <button type="button" className="dashboard-nav-row dashboard-nav-app" disabled={isBusy} aria-label={`Open ${app.name}`} title={isCollapsed ? app.name : undefined} onClick={() => void launch(app.key)}><AppMark app={app} /><span className="dashboard-nav-label">{app.name}</span><Icon name="chevron" className="dashboard-nav-trailing" /></button>
         </li>)}</ul></div></div>}

@@ -59,6 +59,13 @@ with tempfile.TemporaryDirectory() as tmp:
                 def shot(page,name):
                     secret_absent(page);page.screenshot(path=str(shots/name),full_page=True,animations='disabled')
                 open_page('/admin','Organizations')
+                nav=q.get_by_role('navigation',name='Main navigation')
+                disclosure=nav.get_by_role('button',name='Administration',exact=True)
+                assert disclosure.get_attribute('aria-expanded')=='false'
+                disclosure.click();assert disclosure.get_attribute('aria-expanded')=='true'
+                assert nav.locator('#dashboard-admin-links a').all_text_contents()==['Organizations','Applications','Users']
+                assert nav.get_by_role('link',name='Organizations',exact=True).get_attribute('aria-current')=='page'
+                assert not q.locator('.admin-tabs').count()
                 q.get_by_role('button',name='Add organization',exact=True).click();d=dialog()
                 d.get_by_label('Organization key').fill('synthetic-team');d.get_by_label('Organization name').fill('Synthetic Learning Team')
                 submit(d,'Add organization');d.wait_for(state='hidden');q.get_by_role('row',name=re.compile('Synthetic Learning Team')).wait_for()
@@ -89,12 +96,29 @@ with tempfile.TemporaryDirectory() as tmp:
                 details.get_by_role('button',name='Add member',exact=True).click();q.get_by_text('Member added.',exact=True).wait_for()
                 details.get_by_label('Make an app available').select_option('synthetic-reports')
                 details.get_by_role('button',name='Add app',exact=True).click();q.get_by_text('App made available. No access granted yet.',exact=True).wait_for()
-                open_page('/admin/access','Access');q.get_by_label('Account',exact=True).select_option(str(usr['id']))
+                open_page('/admin/users','Users')
+                q.get_by_role('button',name='Manage access for '+email,exact=True).click()
+                q.wait_for_url(origin+'/admin/users/'+str(usr['id']))
+                q.get_by_role('region',name='Account access').wait_for()
                 q.get_by_text('No organization-scoped app grants.',exact=True).wait_for()
                 q.get_by_label('Organization and app').select_option(str(org['id'])+':synthetic-reports')
                 q.get_by_role('button',name='Grant app access',exact=True).click();q.get_by_text('Organization app access granted.',exact=True).wait_for()
                 q.get_by_role('button',name='Revoke Synthetic Reporting through Synthetic Learning Team').wait_for()
                 shot(q,'access.png');print('PASS actual explicit scoped grant',flush=True)
+                # Direct SPA back/forward route transitions must not carry
+                # an unsaved association selection to a different account.
+                zero=next(x for x in snap()['users'] if x['email']=='portal-zero@example.invalid')
+                q.get_by_label('App',exact=True).select_option('crm')
+                assert q.get_by_label('App',exact=True).input_value()=='crm'
+                q.evaluate("path=>{history.pushState(null,'',path);window.dispatchEvent(new PopStateEvent('popstate'))}",'/admin/users/'+str(zero['id']))
+                q.get_by_role('heading',name=zero['email'],exact=True).wait_for()
+                assert q.get_by_label('App',exact=True).input_value()==''
+                assert q.get_by_text('No organization-scoped app grants.',exact=True).count()==1
+                q.evaluate("history.back()")
+                q.get_by_role('heading',name='Synthetic Reader',exact=True).wait_for()
+                assert q.get_by_label('App',exact=True).input_value()==''
+                q.get_by_role('button',name='Revoke Synthetic Reporting through Synthetic Learning Team').wait_for()
+                print('PASS direct A→B→A user route resets unsaved selections and preserves actual grants',flush=True)
                 # Separate account and route guard; no admin or launcher requests before activation.
                 user=context(viewport={'width':390,'height':844},has_touch=True);u=user.new_page();u.set_default_timeout(12000)
                 pending=login(user,email,temp);assert pending['user']['must_change_password']
@@ -114,10 +138,14 @@ with tempfile.TemporaryDirectory() as tmp:
                 u.get_by_label('Password',exact=True).fill(new);u.get_by_role('button',name='Sign in',exact=True).click();u.wait_for_url(origin+'/dashboard')
                 u.get_by_role('region',name='Your apps').get_by_role('button',name='Open Synthetic Reporting').wait_for()
                 assert u.get_by_role('region',name='Your apps').get_by_role('button').count()==1
-                u.goto(origin+'/admin/access',wait_until='domcontentloaded');u.wait_for_url(origin+'/dashboard');assert not u.get_by_role('link',name='Administration').count()
+                u.goto(origin+'/admin/users/'+str(usr['id']),wait_until='domcontentloaded');u.wait_for_url(origin+'/dashboard');assert not u.get_by_role('button',name='Administration').count()
+                u.goto(origin+'/admin/access',wait_until='domcontentloaded');u.wait_for_url(origin+'/dashboard')
                 print('PASS actual force-change, invalid old credentials, valid new login, normal admin denial',flush=True)
                 # Revoke/disable: explicit grant direct path plus server-side user session check.
-                open_page('/admin/access','Access');q.get_by_label('Account',exact=True).select_option(str(usr['id']))
+                open_page('/admin/users','Users')
+                q.get_by_role('button',name='Manage access for '+email,exact=True).click()
+                q.wait_for_url(origin+'/admin/users/'+str(usr['id']))
+                q.get_by_role('region',name='Account access').wait_for()
                 q.get_by_role('button',name='Revoke Synthetic Reporting through Synthetic Learning Team').click()
                 d=dialog();submit(d,'Revoke grant');d.wait_for(state='hidden');q.get_by_text('No organization-scoped app grants.',exact=True).wait_for()
                 u.reload(wait_until='domcontentloaded');u.get_by_text('No apps are available to this account.',exact=False).wait_for()
@@ -131,7 +159,7 @@ with tempfile.TemporaryDirectory() as tmp:
                 login(mobile,'portal-owner@example.invalid',pw);m=mobile.new_page();m.set_default_timeout(12000)
                 m.goto(origin+'/admin',wait_until='domcontentloaded');m.get_by_role('heading',name='Organizations',exact=True).wait_for();assert m.evaluate('document.documentElement.scrollWidth<=innerWidth')
                 m.get_by_role('button',name='Add organization').click();m.locator('dialog[open]').wait_for();m.keyboard.press('Escape');m.locator('dialog[open]').wait_for(state='hidden')
-                m.goto(origin+'/admin/access',wait_until='domcontentloaded');m.get_by_role('heading',name='Access',exact=True).wait_for();assert m.evaluate('document.documentElement.scrollWidth<=innerWidth');shot(m,'mobile-access.png')
+                m.goto(origin+'/admin/users/'+str(usr['id']),wait_until='domcontentloaded');m.get_by_role('region',name='Account access').wait_for();assert m.evaluate('document.documentElement.scrollWidth<=innerWidth');shot(m,'mobile-access.png')
                 assert not errors, 'Browser errors detected';file.flush();assert all(s not in log.read_text(errors='replace') and all(s not in line for line in console) for s in secret_values)
                 print('PASS mobile layout and native dialog, no credential logs',flush=True)
                 b.close()

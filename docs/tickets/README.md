@@ -19,5 +19,6 @@ States: OPEN, IN_PROGRESS (optional), IN_REVIEW, DONE (on merge)/DONE, BLOCKED, 
 | [TCT-005 — Authenticated dashboard and genuine frequently visited apps](TCT-005-authenticated-dashboard.md) | Existing auth/grants on company baseline; directed follow-up | Slot |
 | [TCT-006 — Superadmin management and first sign-in](TCT-006-portal-management.md) | Existing verified TCT-005 dashboard and identity/grant baseline; owner-directed follow-up | Slot |
 | [TCT-007 — Local Docker Compose](TCT-007-local-compose.md) | Existing verified portal review; private local cold start and persistence | Slot |
+| [TCT-008 — Administration navigation](TCT-008-administration-navigation.md) | Owner-directed three-section sidebar and per-user access | Slot |
 
 No production deployment follows from ticket backlog. See [template](TEMPLATE.md), [parallel rules](PARALLEL.md), [MVP](../02_MVP.md) and [decisions](../14_DECISIONS.md).
