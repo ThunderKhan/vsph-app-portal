@@ -49,6 +49,9 @@ services:
     restart: unless-stopped
     environment:
       <<: *portal-database
+      # nginx permits a single 32 KiB header field. Accommodate it plus
+      # normal request headers on this private local-only API, still bounded.
+      NODE_OPTIONS: "--max-http-header-size=65536"
     depends_on:
       db:
         condition: service_healthy

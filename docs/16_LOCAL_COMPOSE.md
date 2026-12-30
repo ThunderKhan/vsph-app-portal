@@ -45,6 +45,8 @@ docker compose down
 
 Do **not** add `--volumes` or run a volume prune against this project if you want to keep accounts, organizations, grants and history. Preserve the root `.env` and database together. Do not change the database password or portal session secret blindly after initialization.
 
+If a browser shows **400 Bad Request — Request Header Or Cookie Too Large**, it can be carrying cookies set by unrelated local applications on other ports of the same hostname. Try a private/incognito window or [http://127.0.0.1:5173/login](http://127.0.0.1:5173/login) for an independent hostname; do not delete every localhost cookie or reset the database. The local Compose proxy accepts a single request-header field up to 32 KiB and the private Compose API has a bounded 64 KiB aggregate header allowance. Larger inputs still fail safely. Neither limit changes production, the actual Cookie values, or session/CSRF checks. After pulling this updated review branch, rebuild with the usual `docker compose up --build -d`; existing accounts and named DB volume remain intact.
+
 If the port is busy, stop only the old local frontend process using 5173. If provisioning fails, inspect `docker compose ps -a` and `docker compose logs provision backend`. Fix the specific configuration or migration error and run the same `up` command. Avoid publishing or sharing logs/configuration that could reveal local secrets. To change existing users, use the portal's Administration page or the trusted operator from the running backend:
 
 ~~~powershell

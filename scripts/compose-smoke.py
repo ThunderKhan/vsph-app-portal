@@ -16,6 +16,8 @@ API = ORIGIN + "/portal-api"
 OWNER = "compose-owner@example.test"
 CHANGED = "compose-second@example.test"
 ORG = "Compose Smoke Organization"
+PADDING_MARKER = "vsph-local-cookie-fixture-"
+
 
 
 def compose(*args, env=None, capture=False):
@@ -72,6 +74,44 @@ def assert_private_ports():
             assert not mapped, f"{service} unexpectedly publishes a host port"
 
 
+def padding_cookies(count, size):
+    value = (PADDING_MARKER * (size // len(PADDING_MARKER) + 1))[:size]
+    return [{"name": f"compose_padding_{index}", "value": value, "url": ORIGIN + "/"} for index in range(count)]
+
+
+def cookie_header(cookies):
+    return "; ".join(item["name"] + "=" + item["value"] for item in cookies)
+
+
+def test_header_limits():
+    medium = cookie_header(padding_cookies(4, 3500))
+    near = cookie_header(padding_cookies(9, 3450))
+    over = cookie_header(padding_cookies(10, 3500))
+    assert 8 * 1024 < len(medium) < 16 * 1024
+    assert 28 * 1024 < len(near) < 32 * 1024
+    assert len(over) > 32 * 1024
+    for header in (medium, near):
+        with urllib.request.urlopen(urllib.request.Request(ORIGIN + "/login", headers={"Cookie": header}), timeout=5) as response:
+            assert response.status == 200
+        with urllib.request.urlopen(urllib.request.Request(API + "/session", headers={"Cookie": header}), timeout=5) as response:
+            assert response.status == 200 and json.load(response)["authenticated"] is False
+    for path in (ORIGIN + "/login", API + "/session"):
+        try:
+            urllib.request.urlopen(urllib.request.Request(path, headers={"Cookie": over}), timeout=5).close()
+            raise AssertionError("Over-limit Cookie header accepted")
+        except urllib.error.HTTPError as error:
+            assert error.code == 400
+            error.close()
+    print("PASS bounded localhost header allowance: 14 KiB and 30 KiB document/API requests accepted; >32 KiB rejected", flush=True)
+
+
+def install_browser_padding(context):
+    context.add_cookies(padding_cookies(8, 3700))
+    stored = [item for item in context.cookies(ORIGIN + "/login") if item["name"].startswith("compose_padding_")]
+    assert len(stored) == 8
+    assert 28 * 1024 < len(cookie_header(stored)) < 32 * 1024
+
+
 def login(page, email, password):
     page.goto(ORIGIN + "/login", wait_until="domcontentloaded")
     page.get_by_role("heading", name="Sign in to VSPH").wait_for()
@@ -93,6 +133,7 @@ def main():
     second = secrets.token_urlsafe(36)
     wait_ready()
     assert_private_ports()
+    test_header_limits()
     # Origin and Host restrictions survive the real nginx -> Express proxy.
     bad = urllib.request.Request(API + "/session", headers={"Host":"untrusted.example"})
     try:
@@ -103,6 +144,7 @@ def main():
     with sync_playwright() as playwright:
         browser = playwright.chromium.launch(headless=True)
         context = browser.new_context(viewport={"width":1440,"height":900})
+        install_browser_padding(context)
         page = context.new_page()
         page.set_default_timeout(15000)
         errors, external = [], []
@@ -117,8 +159,17 @@ def main():
         token = session["csrf_token"]
         rejected = context.request.post(API + "/auth/logout", headers={"Origin":"https://untrusted.example","X-CSRFToken":token})
         assert rejected.status == 403
+        csrf_rejected = context.request.post(API + "/auth/logout", headers={"Origin":ORIGIN,"X-CSRFToken":"invalid"})
+        assert csrf_rejected.status == 403
         cookie = next(item for item in context.cookies() if item["name"] == "local-vsph-portal-session")
         assert cookie["httpOnly"] and cookie["sameSite"] == "Strict" and cookie["path"] == "/portal-api/"
+        # Passing Cookie unchanged must preserve the backend's rejection of
+        # duplicate auth cookie names rather than accidentally selecting one.
+        pair = cookie["name"] + "=" + cookie["value"]
+        duplicate = cookie_header(padding_cookies(8, 3700)) + "; " + pair + "; " + pair
+        with urllib.request.urlopen(urllib.request.Request(API + "/session", headers={"Cookie":duplicate}), timeout=5) as response:
+            assert response.status == 200 and json.load(response)["authenticated"] is False
+        assert snapshot(context)["user_id"] == owner_id
         # Direct history route is served by the production build's SPA fallback.
         page.goto(ORIGIN + "/admin", wait_until="domcontentloaded")
         page.get_by_role("heading", name="Organizations", exact=True).wait_for()
@@ -130,7 +181,10 @@ def main():
         modal.wait_for(state="hidden")
         page.get_by_role("row", name=ORG, exact=False).wait_for()
         saved = next(item for item in snapshot(context)["organizations"] if item["key"] == "compose-smoke-org")
-        print("PASS real Docker cold start, login, private ports, proxy host/origin, management mutation", flush=True)
+        print("PASS real Docker cold start, login with ~29 KiB localhost cookies, CSRF and duplicate cookie rejection, private ports, proxy host/origin, management mutation", flush=True)
+
+        cold_logs = compose("logs", "--no-color", "provision", "backend", "frontend", capture=True)
+        assert password not in cold_logs and PADDING_MARKER not in cold_logs, "Credential or Cookie fixture appeared in cold-start logs"
 
         # Only the ephemeral hosted stack. No --volumes: preserve its database.
         compose("down")
@@ -153,7 +207,7 @@ def main():
         assert not errors and not external
         browser.close()
     logs = compose("logs", "--no-color", "provision", "backend", "frontend", capture=True)
-    assert password not in logs and second not in logs, "Bootstrap credential appeared in logs"
+    assert password not in logs and second not in logs and PADDING_MARKER not in logs, "Credential or Cookie fixture appeared in logs"
     print("PASS docker compose down/up --build preserves users, original password, sessions, organizations; changed bootstrap skipped; no credential logs", flush=True)
 
 
