@@ -1,4 +1,4 @@
-import { useState, type FocusEvent, type FormEvent } from 'react'
+import { useState, type CSSProperties, type FocusEvent, type FormEvent } from 'react'
 
 // Local line icons use the VSPH Leads 24-unit outline grid and currentColor.
 const icons = {
@@ -11,6 +11,46 @@ function Icon({ name, className }: { name: keyof typeof icons; className?: strin
   return <svg aria-hidden="true" focusable="false" className={className} viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.8" strokeLinecap="round" strokeLinejoin="round">
     {icons[name].map((path, index) => <path key={index} d={path} />)}
   </svg>
+}
+
+// The reference's check stroke, border flows, particles, rings and sparks
+// are retained. The native checkbox remains focusable and controlled.
+const particles = [
+  [25, -25], [-25, -25], [25, 25], [-25, 25], [35, 0], [-35, 0],
+  [0, 35], [0, -35], [20, -30], [-20, 30], [30, -20], [-30, 20],
+] as const
+
+function NeonCheckbox({ id, label, checked, onChange }: {
+  id: string; label: string; checked: boolean; onChange: (checked: boolean) => void
+}) {
+  return <label className="remember-option" htmlFor={id}>
+    <input id={id} type="checkbox" checked={checked} onChange={event => onChange(event.currentTarget.checked)} />
+    <span className="neon-checkbox__frame" aria-hidden="true">
+      <span className="neon-checkbox__box">
+        <span className="neon-checkbox__check-container">
+          <svg viewBox="0 0 24 24" className="neon-checkbox__check" focusable="false">
+            <path d="M3,12.5l7,7L21,5" />
+          </svg>
+        </span>
+        <span className="neon-checkbox__glow" />
+        <span className="neon-checkbox__borders">
+          {Array.from({ length: 4 }, (_, index) => <span key={index} />)}
+        </span>
+      </span>
+      <span className="neon-checkbox__effects">
+        <span className="neon-checkbox__particles">
+          {particles.map(([x, y], index) => <span key={index} style={{ '--x': `${x}px`, '--y': `${y}px` } as CSSProperties} />)}
+        </span>
+        <span className="neon-checkbox__rings">
+          {Array.from({ length: 3 }, (_, index) => <span key={index} style={{ animationDelay: `${index * .1}s` }} />)}
+        </span>
+        <span className="neon-checkbox__sparks">
+          {Array.from({ length: 4 }, (_, index) => <span key={index} style={{ '--r': `${index * 90}deg` } as CSSProperties} />)}
+        </span>
+      </span>
+    </span>
+    <span>{label}</span>
+  </label>
 }
 
 function Intro() {
@@ -122,10 +162,7 @@ function SignInForm() {
         <FieldError field="password" message={errors.password} />
       </div>
 
-      <label className="remember-option" htmlFor="remember">
-        <input id="remember" type="checkbox" checked={rememberMe} onChange={event => setRememberMe(event.currentTarget.checked)} />
-        <span>Remember me</span>
-      </label>
+      <NeonCheckbox id="remember" label="Remember me" checked={rememberMe} onChange={setRememberMe} />
 
       <button className="primary-action" type="submit">Sign in</button>
 

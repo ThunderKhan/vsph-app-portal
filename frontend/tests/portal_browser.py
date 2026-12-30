@@ -163,8 +163,28 @@ def main():
             remember = page.get_by_role("checkbox", name="Remember me")
             assert not remember.is_checked()
             assert remember.get_attribute("name") is None
+            frame = page.locator(".neon-checkbox__frame")
+            checkmark = frame.locator(".neon-checkbox__check")
+            assert frame.bounding_box()["width"] == 30 and frame.bounding_box()["height"] == 30
+            assert frame.get_attribute("aria-hidden") == "true"
+            assert frame.locator(".neon-checkbox__particles > span").count() == 12
+            assert frame.locator(".neon-checkbox__rings > span").count() == 3
+            assert frame.locator(".neon-checkbox__sparks > span").count() == 4
+            assert frame.locator(".neon-checkbox__borders > span").count() == 4
+            assert checkmark.evaluate("el=>parseFloat(getComputedStyle(el).strokeDashoffset)") == 40
+            remember.focus()
+            assert frame.evaluate("el=>getComputedStyle(el).outlineStyle !== 'none'")
             remember.check()
             assert remember.is_checked()
+            page.wait_for_function("parseFloat(getComputedStyle(document.querySelector('.neon-checkbox__check')).strokeDashoffset) === 0")
+            assert frame.locator(".neon-checkbox__borders > span").first.evaluate("el=>getComputedStyle(el).animationDuration") == "2s"
+            assert frame.locator(".neon-checkbox__particles > span").first.evaluate("el=>getComputedStyle(el).animationDuration") == "0.6s"
+            if screenshots:
+                page.screenshot(path=str(output / "portal-login-checkbox-checked.png"), full_page=True)
+            page.emulate_media(reduced_motion="reduce")
+            assert frame.locator(".neon-checkbox__borders > span").first.evaluate("el=>getComputedStyle(el).animationName") == "none"
+            assert checkmark.evaluate("el=>parseFloat(getComputedStyle(el).strokeDashoffset)") == 0
+            page.emulate_media(reduced_motion="no-preference")
             assert page.evaluate("localStorage.length===0 && sessionStorage.length===0")
             remember.uncheck()
             remember.focus()
@@ -287,7 +307,7 @@ def main():
             assert not external, external
             assert not writes, writes
             browser.close()
-        print("PASS: canonical /login, root/slash aliases, direct reload, unknown-route recovery; desktop, tablet and mobile layout; VSPH artwork/fav; local password reveal/aria-controls; inline validation and recovery; ≥16px inputs/44px eye target; ephemeral remember-me and truthful no-send feedback; contrast/focus, static panel, corners/fallback, reduced motion; zero submissions/storage/cookies/remote requests.")
+        print("PASS: canonical /login, root/slash aliases, direct reload, unknown-route recovery; desktop, tablet and mobile layout; VSPH artwork/fav; local password reveal/aria-controls; inline validation and recovery; ≥16px inputs/44px eye target; ephemeral animated native remember-me (reference geometry, effects and reduced motion) and truthful no-send feedback; contrast/focus, static panel, corners/fallback, reduced motion; zero submissions/storage/cookies/remote requests.")
     finally:
         server.terminate()
         server.wait(timeout=10)
