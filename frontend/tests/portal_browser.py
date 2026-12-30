@@ -387,6 +387,9 @@ def main():
             assert page.get_by_role("button", name="Account menu").get_attribute("title") == member_identity["email"]
             assert page.locator(".dashboard-account-name").evaluate("el=>getComputedStyle(el).opacity") == "0"
             assert not page.get_by_role("navigation", name="Main navigation").get_by_role("button", name="Open VSPH LMS").count()
+            active_svg = page.get_by_role("link",name="For you",exact=True).locator("svg")
+            assert active_svg.get_attribute("viewBox") == "0 0 256 256" and active_svg.get_attribute("data-icon-weight") == "fill" and active_svg.get_attribute("aria-hidden") == "true"
+            assert page.get_by_role("link",name="Recent",exact=True).locator("svg").get_attribute("data-icon-weight") == "regular"
             assert page.locator(".dashboard-nav-applications").evaluate("el=>el.inert && el.getAttribute('aria-hidden')==='true'")
             apps = page.get_by_role("region", name="Your apps")
             activity = page.get_by_role("region", name="Frequently visited")
@@ -407,14 +410,51 @@ def main():
             assert not page.locator(".dashboard-nav-applications").evaluate("el=>el.inert")
             assert page.locator(".dashboard-account-name").inner_text() == member_identity["email"]
             assert page.get_by_role("button", name="Account menu").get_attribute("aria-label") == "Account menu for " + member_identity["email"]
+            # Real Chromium visibility/bfcache handlers revalidate actual
+            # session, catalog and history. The same verified lease keeps only
+            # the desktop width preference; no app data bypasses the check.
+            def revalidate(event):
+                with page.expect_response(lambda r: r.url == origin + "/portal-api/apps/frequent" and r.request.method == "GET"):
+                    page.evaluate(event)
+                page.locator(".dashboard-content").wait_for()
+            revalidate("document.dispatchEvent(new Event('visibilitychange'))")
+            page.get_by_role("button", name="Collapse sidebar").wait_for()
+            assert page.locator(".dashboard-shell").get_attribute("data-collapsed") == "false"
+            revalidate("window.dispatchEvent(new PageTransitionEvent('pageshow',{persisted:true}))")
+            page.get_by_role("button", name="Collapse sidebar").wait_for()
+            page.get_by_role("button", name="Collapse sidebar").click()
+            revalidate("document.dispatchEvent(new Event('visibilitychange'))")
+            page.get_by_role("button", name="Expand sidebar").wait_for()
+            page.keyboard.press("Control+k")
+            search = page.get_by_role("searchbox", name="Search apps")
+            search.wait_for()
+            assert search.evaluate("el=>el===document.activeElement")
             hint = page.locator(".dashboard-search-shortcut")
             assert hint.is_visible() and hint.inner_text() == page.evaluate("/Mac|iPad|iPhone|iPod/i.test(navigator.platform) ? '⌘ K' : 'Ctrl K'") and hint.get_attribute("aria-hidden") == "true"
+            trailing = page.locator(".dashboard-search-trailing")
+            trailing_width = trailing.bounding_box()["width"]
+            search.fill("CRM")
+            clear = page.locator(".dashboard-search").get_by_role("button", name="Clear search", exact=True)
+            clear.wait_for()
+            hint.wait_for(state="hidden")
+            assert abs(trailing.bounding_box()["width"] - trailing_width) < .5
+            clear.focus()
+            clear.press("Space")
+            assert search.input_value() == "" and search.evaluate("el=>el===document.activeElement")
+            hint.wait_for()
+            assert not clear.count()
+            page.emulate_media(reduced_motion="reduce")
+            search.fill("LMS")
+            assert page.locator(".dashboard-search-clear").evaluate("el=>getComputedStyle(el).transitionDuration") == "0s"
+            page.locator(".dashboard-search").get_by_role("button", name="Clear search", exact=True).click()
+            assert search.input_value() == ""
+            page.emulate_media(reduced_motion="no-preference")
             search.fill("CRM")
             page.get_by_text("No matching apps.", exact=True).first.wait_for()
             assert page.locator(".dashboard-search [role=status]").inner_text() == "No matching apps."
             search.press("Enter")
             assert not page.locator(".dashboard-content").get_by_role("button", name="Open VSPH CRM").count()
-            page.get_by_role("button", name="Clear search", exact=True).click()
+            page.locator(".dashboard-filter-bar").get_by_role("button", name="Clear search", exact=True).click()
             page.locator(".dashboard-content").get_by_role("button", name="Open VSPH LMS", exact=True).wait_for()
             for width in (320,390,1600):
                 page.set_viewport_size({"width":width,"height":844 if width<760 else 1066})
@@ -424,11 +464,14 @@ def main():
                 field.press("Enter")
                 page.get_by_role("heading", name="All apps").wait_for()
                 assert page.evaluate("document.documentElement.scrollWidth<=window.innerWidth"), width
-                page.get_by_role("button", name="Clear search", exact=True).click()
+                page.locator(".dashboard-filter-bar").get_by_role("button", name="Clear search", exact=True).click()
             page.keyboard.press("Control+k")
             search = page.get_by_role("searchbox", name="Search apps")
             search.fill("LMS")
             assert page.locator(".dashboard-search [role=status]").inner_text() == "1 matching app."
+            page.locator(".dashboard-search-shortcut").wait_for(state="hidden")
+            if screenshots:
+                page.screenshot(path=str(output / "portal-dashboard-search-clear.png"), animations="disabled", full_page=True)
             search.press("Enter")
             page.locator(".dashboard-content").get_by_role("button", name="Open VSPH LMS", exact=True).wait_for()
             search.fill("")
@@ -441,9 +484,13 @@ def main():
             def hold_launch(route):
                 launch_holds.append(route)
             page.route("**/portal-api/apps/lms/launch", hold_launch)
-            card.click()
+            with page.expect_request(lambda request: request.url == origin + "/portal-api/apps/lms/launch" and request.method == "POST"):
+                card.click()
             page.locator(".dashboard-shell > [role=status]").get_by_text("Opening VSPH LMS…", exact=True).wait_for()
             assert page.locator(".dashboard-shell > [role=status]").get_attribute("aria-live") == "polite"
+            for _ in range(100):
+                if launch_holds: break
+                page.wait_for_timeout(20)
             assert len(launch_holds) == 1
             launch_holds[0].continue_()
             page.unroute("**/portal-api/apps/lms/launch", hold_launch)
@@ -463,6 +510,15 @@ def main():
             page.get_by_role("link", name="For you", exact=True).click()
             page.wait_for_url(origin + "/dashboard")
 
+            # A newly issued session lease for the same account resets width,
+            # then a different account also resets after expanded prior state.
+            page.get_by_role("button", name="Expand sidebar").click()
+            token = context.request.get(origin + "/portal-api/session").json()["csrf_token"]
+            renewed = context.request.post(origin + "/portal-api/auth/login", headers={"Origin": origin, "X-CSRFToken": token}, data={"email": "portal-member@example.invalid", "password": fixture_password, "remember_me": False})
+            assert renewed.status == 200 and renewed.json()["csrf_token"] != token
+            revalidate("document.dispatchEvent(new Event('visibilitychange'))")
+            page.get_by_role("button", name="Expand sidebar").wait_for()
+            page.get_by_role("button", name="Expand sidebar").click()
             # Simulate a different principal in another same-origin tab.
             token = context.request.get(origin + "/portal-api/session").json()["csrf_token"]
             switched = context.request.post(origin + "/portal-api/auth/login", headers={"Origin": origin, "X-CSRFToken": token}, data={"email": "portal-owner@example.invalid", "password": fixture_password, "remember_me": False})
@@ -471,6 +527,7 @@ def main():
             page.evaluate("document.dispatchEvent(new Event('visibilitychange'))")
             apps.get_by_role("button", name="Open VSPH CRM", exact=True).wait_for()
             activity.get_by_text("Apps you open through this portal will appear here.").wait_for()
+            assert page.locator(".dashboard-shell").get_attribute("data-collapsed") == "true"
             owner_avatar = avatar_hash()
             assert owner_avatar != member_avatar
             page.reload(wait_until="networkidle")
@@ -638,6 +695,14 @@ def main():
             touch_page.get_by_role("button", name="Expand sidebar").tap()
             touch_page.get_by_role("button", name="Collapse sidebar").wait_for()
             assert not touch_page.locator(".dashboard-search-shortcut").is_visible()
+            touch_field = touch_page.get_by_role("searchbox", name="Search apps")
+            touch_field.fill("CRM")
+            touch_clear = touch_page.locator(".dashboard-search").get_by_role("button", name="Clear search")
+            touch_clear.wait_for()
+            touch_box = touch_clear.bounding_box()
+            assert min(touch_box["width"],touch_box["height"]) >= 44
+            touch_clear.tap()
+            assert touch_field.input_value() == "" and touch_field.evaluate("el=>el===document.activeElement")
             touch.close()
             # Local platform override verifies real browser-dispatched Mac
             # Command+K and the matching keycap; no external device is required.
@@ -739,6 +804,10 @@ def main():
                     page.get_by_role("button", name="Expand sidebar").click()
                     page.get_by_role("dialog", name="Portal navigation").wait_for()
                     assert page.locator("#dashboard-main").evaluate("el=>el.inert")
+                    revalidate("document.dispatchEvent(new Event('visibilitychange'))")
+                    page.get_by_role("button", name="Expand sidebar").wait_for()
+                    assert not page.get_by_role("dialog", name="Portal navigation").count()
+                    page.get_by_role("button", name="Expand sidebar").click()
                     page.get_by_role("link", name="Recent", exact=True).click()
                     page.wait_for_url(origin + "/recent")
                     page.get_by_role("button", name="Expand sidebar").wait_for()

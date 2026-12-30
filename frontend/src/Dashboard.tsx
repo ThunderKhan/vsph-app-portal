@@ -2,6 +2,18 @@ import { Component, lazy, Suspense, useCallback, useEffect, useId, useRef, useSt
 import { getApps, getFrequentApps, getSession, isExpired, launchApp, PortalActorMismatchError, PortalApiError, signOut } from './portal-api'
 import type { AuthenticatedSession, FrequentApp, PortalApp, PortalSession } from './portal-api'
 import { type DashboardRoute } from './portal-routes'
+import { SidebarIcon } from '@phosphor-icons/react/Sidebar'
+import { SidebarSimpleIcon } from '@phosphor-icons/react/SidebarSimple'
+import { HouseIcon } from '@phosphor-icons/react/House'
+import { ClockIcon } from '@phosphor-icons/react/Clock'
+import { SquaresFourIcon } from '@phosphor-icons/react/SquaresFour'
+import { MagnifyingGlassIcon } from '@phosphor-icons/react/MagnifyingGlass'
+import { CaretRightIcon } from '@phosphor-icons/react/CaretRight'
+import { UserIcon } from '@phosphor-icons/react/User'
+import { SignOutIcon } from '@phosphor-icons/react/SignOut'
+import { ArrowRightIcon } from '@phosphor-icons/react/ArrowRight'
+import { XIcon } from '@phosphor-icons/react/X'
+import { GearSixIcon } from '@phosphor-icons/react/GearSix'
 
 // Keep the substantial avatar definition off the public login bundle.
 const GeneratedAccountAvatar = lazy(() => import('./AccountAvatar'))
@@ -17,26 +29,29 @@ function AccountAvatar({ userId }: { userId: number }) {
   return <AvatarBoundary key={userId}><Suspense fallback={<AvatarFallback />}><GeneratedAccountAvatar userId={userId} /></Suspense></AvatarBoundary>
 }
 
-// Local outline icons share the existing VSPH 24-unit icon grid.
+// Official local Phosphor 2.1.10 (MIT). Direct imports keep the rest of
+// its icon catalogue out of the bundle. All icons inherit the existing
+// rendered 20px/24px boxes and VSPH currentColor; only the active nav fills.
 const icons = {
-  panel: ['M3 5h18v14H3z', 'M9 5v14', 'M15 9l-3 3l3 3'],
-  panelExpand: ['M3 5h18v14H3z', 'M9 5v14', 'M12 9l3 3l-3 3'],
-  home: ['M3 11l9-8l9 8v9h-6v-6H9v6H3z'],
-  recent: ['M12 22a10 10 0 1 0 0-20a10 10 0 0 0 0 20z', 'M12 6v6l4 2'],
-  grid: ['M3 3h7v7H3z', 'M14 3h7v7h-7z', 'M3 14h7v7H3z', 'M14 14h7v7h-7z'],
-  search: ['M10.5 17a6.5 6.5 0 1 0 0-13a6.5 6.5 0 0 0 0 13z', 'M15.5 15.5L21 21'],
-  chevron: ['M9 6l6 6l-6 6'],
-  down: ['M6 9l6 6l6-6'],
-  user: ['M12 12a4 4 0 1 0 0-8a4 4 0 0 0 0 8z', 'M4 21v-2a4 4 0 0 1 4-4h8a4 4 0 0 1 4 4v2'],
-  logout: ['M10 4H4v16h6', 'M8 12h13', 'M17 8l4 4l-4 4'],
-  arrow: ['M5 12h14', 'M14 7l5 5l-5 5'],
-  close: ['M6 6l12 12', 'M18 6L6 18'],
-  settings: ['M12 9a3 3 0 1 0 0 6a3 3 0 0 0 0-6z', 'M10 3h4l.6 2.5 2 .9 2.2-1.2 2 3.5-1.8 1.8v3l1.8 1.8-2 3.5-2.3-1.2-2 .9L14 21h-4l-.6-2.5-2-.9-2.2 1.2-2-3.5L5 13.5v-3L3.2 8.7l2-3.5 2.2 1.2 2-.9L10 3z'],
+  panel: SidebarIcon,
+  panelExpand: SidebarSimpleIcon,
+  home: HouseIcon,
+  recent: ClockIcon,
+  grid: SquaresFourIcon,
+  search: MagnifyingGlassIcon,
+  chevron: CaretRightIcon,
+  user: UserIcon,
+  logout: SignOutIcon,
+  arrow: ArrowRightIcon,
+  close: XIcon,
+  settings: GearSixIcon,
 } as const
 
 type IconName = keyof typeof icons
-function Icon({ name, className }: { name: IconName; className?: string }) {
-  return <svg viewBox="0 0 24 24" aria-hidden="true" focusable="false" className={className} fill="none" stroke="currentColor" strokeWidth="1.5" strokeLinecap="round" strokeLinejoin="round">{icons[name].map(path => <path key={path} d={path} />)}</svg>
+function Icon({ name, className, active = false }: { name: IconName; className?: string; active?: boolean }) {
+  const Glyph = icons[name]
+  const weight = active ? 'fill' : 'regular'
+  return <Glyph size={24} weight={weight} color="currentColor" aria-hidden="true" focusable="false" className={className} data-icon-weight={weight} />
 }
 
 const marks: Record<string, string> = { crm: '/branding/vsph-crm-app.svg', lms: '/branding/vsph-lms-app.svg' }
@@ -135,6 +150,7 @@ function AppSearch({ query, setQuery, matches, catalogKind, busy, showAll, launc
   query: string; setQuery: (value: string) => void; matches: PortalApp[]; catalogKind: Catalog['kind']; busy: boolean; showAll: () => void; launch: (key: string) => void; field: RefObject<HTMLInputElement | null>; retry: () => void; searchModifier: 'Ctrl' | '⌘'
 }) {
   const [open, setOpen] = useState(false)
+  const hasQuery = query.length > 0
   const visible = open && query.trim().length > 0
   const searchStatus = !visible ? '' : catalogKind === 'loading' ? 'Loading your apps…' : catalogKind === 'error' ? 'Couldn’t load your apps.' : matches.length === 0 ? 'No matching apps.' : `${matches.length} matching ${matches.length === 1 ? 'app' : 'apps'}.`
   function submit(event: FormEvent) { event.preventDefault(); setOpen(false); showAll() }
@@ -142,7 +158,11 @@ function AppSearch({ query, setQuery, matches, catalogKind, busy, showAll, launc
     onBlur={event => { if (!event.currentTarget.contains(event.relatedTarget as Node)) setOpen(false) }}
     onKeyDown={event => { if (event.key === 'Escape' && visible) { event.preventDefault(); setOpen(false); field.current?.focus() } }}>
     <div className="dashboard-search-field"><Icon name="search" /><input ref={field} type="search" name="app-search" aria-label="Search apps" placeholder="Search" title={`Search apps (${searchModifier === '⌘' ? 'Command' : 'Ctrl'}+K)`} value={query} autoComplete="off"
-      aria-controls={visible ? 'app-search-results' : undefined} disabled={busy} onFocus={() => setOpen(true)} onChange={event => { setQuery(event.currentTarget.value); setOpen(true) }} /><kbd className="dashboard-search-shortcut" aria-hidden="true">{searchModifier} K</kbd></div>
+      aria-controls={visible ? 'app-search-results' : undefined} disabled={busy} onFocus={() => setOpen(true)} onChange={event => { setQuery(event.currentTarget.value); setOpen(true) }} /><span className="dashboard-search-trailing" data-has-query={hasQuery}>
+      <kbd className="dashboard-search-shortcut" aria-hidden="true">{searchModifier} K</kbd>
+      <button type="button" className="dashboard-search-clear" aria-label="Clear search" aria-hidden={!hasQuery || undefined} tabIndex={hasQuery ? 0 : -1} disabled={!hasQuery || busy}
+        onClick={() => { field.current?.focus(); setQuery(''); setOpen(false) }}><Icon name="close" /></button>
+    </span></div>
     <span className="dashboard-sr-only" role="status" aria-live="polite" aria-atomic="true">{searchStatus}</span>
     {visible && <div id="app-search-results" className="dashboard-popover dashboard-search-results" aria-label="Search results">
       {catalogKind === 'loading' ? <p>Loading your apps…</p> : catalogKind === 'error' ? <div className="dashboard-search-recovery"><p>Couldn’t load your apps.</p><button type="button" onClick={retry}>Try again</button></div> : matches.length === 0 ? <p>No matching apps.</p> : <ul>{matches.map(app => <li key={app.key}>
@@ -205,9 +225,9 @@ function Settings({ searchModifier }: { searchModifier: 'Ctrl' | '⌘' }) {
   </section>
 }
 
-export default function Dashboard({ session, route, onNavigate, refreshSession, sessionNotice }: {
+export default function Dashboard({ session, route, onNavigate, refreshSession, sessionNotice, desktopCollapsed, onDesktopCollapsed }: {
   session: AuthenticatedSession; route: DashboardRoute; onNavigate: (route: DashboardRoute) => void;
-  refreshSession: (message?: string) => void; sessionNotice: string | null
+  refreshSession: (message?: string) => void; sessionNotice: string | null; desktopCollapsed: boolean; onDesktopCollapsed: (collapsed: boolean) => void
 }) {
   const [catalog, setCatalog] = useState<Catalog>({ kind: 'loading' })
   const [revision, setRevision] = useState(0)
@@ -217,8 +237,8 @@ export default function Dashboard({ session, route, onNavigate, refreshSession, 
   const [query, setQuery] = useState('')
   const applePlatform = isApplePlatform()
   const searchModifier = applePlatform ? '⌘' : 'Ctrl'
-  const narrow = useNarrow(), [collapsed, setCollapsed] = useState(true), [mobileOpen, setMobileOpen] = useState(false)
-  const isCollapsed = narrow ? !mobileOpen : collapsed
+  const narrow = useNarrow(), [mobileOpen, setMobileOpen] = useState(false)
+  const isCollapsed = narrow ? !mobileOpen : desktopCollapsed
   const toggle = useRef<HTMLButtonElement>(null)
   const sidebar = useRef<HTMLElement>(null)
   const searchInput = useRef<HTMLInputElement>(null)
@@ -286,14 +306,14 @@ export default function Dashboard({ session, route, onNavigate, refreshSession, 
       toggle.current?.focus()
     }
     if (narrow) { toggle.current?.focus(); setMobileOpen(value => !value) }
-    else setCollapsed(value => !value)
-  }, [isCollapsed, narrow])
+    else onDesktopCollapsed(!desktopCollapsed)
+  }, [isCollapsed, narrow, desktopCollapsed, onDesktopCollapsed])
   const openSearch = useCallback(() => {
     if (!isCollapsed) { searchInput.current?.focus(); return }
     pendingSearchFocus.current = true
     if (narrow) setMobileOpen(true)
-    else setCollapsed(false)
-  }, [isCollapsed, narrow])
+    else onDesktopCollapsed(false)
+  }, [isCollapsed, narrow, onDesktopCollapsed])
   useEffect(() => {
     if (!isCollapsed && pendingSearchFocus.current) {
       pendingSearchFocus.current = false
@@ -386,7 +406,7 @@ export default function Dashboard({ session, route, onNavigate, refreshSession, 
           : <AppSearch query={query} setQuery={setQuery} matches={matches} catalogKind={catalog.kind} busy={isBusy} showAll={() => go('/apps', true)} launch={key => void launch(key)} field={searchInput} retry={reload} searchModifier={searchModifier} />}
       </div>
       <nav className="dashboard-nav-scroll" aria-label="Main navigation">
-        <div className="dashboard-nav-appgroup dashboard-general-group"><p className="dashboard-nav-heading dashboard-general-heading"><span className="dashboard-heading-label">General</span><span className="dashboard-general-divider" aria-hidden="true" /></p><ul className="dashboard-nav-group">{navigation.map(item => <li key={item.route}><a href={item.route} className="dashboard-nav-row" aria-current={route === item.route ? 'page' : undefined} aria-label={item.name} title={isCollapsed ? item.name : undefined} onClick={event => localNavigation(event, () => go(item.route))}><Icon name={item.icon} /><span className="dashboard-nav-label">{item.name}</span></a></li>)}</ul></div>
+        <div className="dashboard-nav-appgroup dashboard-general-group"><p className="dashboard-nav-heading dashboard-general-heading"><span className="dashboard-heading-label">General</span><span className="dashboard-general-divider" aria-hidden="true" /></p><ul className="dashboard-nav-group">{navigation.map(item => <li key={item.route}><a href={item.route} className="dashboard-nav-row" aria-current={route === item.route ? 'page' : undefined} aria-label={item.name} title={isCollapsed ? item.name : undefined} onClick={event => localNavigation(event, () => go(item.route))}><Icon name={item.icon} active={route === item.route} /><span className="dashboard-nav-label">{item.name}</span></a></li>)}</ul></div>
         {authorized.length > 0 && <div className="dashboard-nav-applications" inert={isCollapsed} aria-hidden={isCollapsed || undefined}><div className="dashboard-nav-appgroup dashboard-applications-inner"><p className="dashboard-nav-heading">Applications</p><ul className="dashboard-nav-group">{authorized.map(app => <li key={app.key}>
           <button type="button" className="dashboard-nav-row dashboard-nav-app" disabled={isBusy} aria-label={`Open ${app.name}`} title={isCollapsed ? app.name : undefined} onClick={() => void launch(app.key)}><AppMark app={app} /><span className="dashboard-nav-label">{app.name}</span><Icon name="chevron" className="dashboard-nav-trailing" /></button>
         </li>)}</ul></div></div>}

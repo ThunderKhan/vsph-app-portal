@@ -3,19 +3,42 @@ import App from './App'
 import Dashboard from './Dashboard'
 import { getSession, PortalApiError, signIn, signInError } from './portal-api'
 import { DASHBOARD_PATH, LOGIN_PATH, portalRoute, setPortalRoute, type DashboardRoute, type PortalRoute } from './portal-routes'
-import type { AuthenticatedSession, PortalSession, SignInCredentials, SignInResult } from './portal-api'
+import type { AuthenticatedSession, PortalRole, PortalSession, SignInCredentials, SignInResult } from './portal-api'
 
 function samePrincipal(first: AuthenticatedSession, second: PortalSession): second is AuthenticatedSession {
   return second.authenticated && first.user.id === second.user.id && first.user.email === second.user.email && first.user.role === second.user.role && first.user.display_name === second.user.display_name && first.csrf_token === second.csrf_token
 }
 
+// Browser-memory preference only, attached to a verified session lease.
+// No identity/catalog data is retained across a session change or page reload.
+type SidebarPreference = { userId: number; role: PortalRole; csrfToken: string; collapsed: boolean }
+function sameSidebarSession(preference: SidebarPreference | null, session: AuthenticatedSession) {
+  return preference !== null && preference.userId === session.user.id && preference.role === session.user.role && preference.csrfToken === session.csrf_token
+}
+
 export default function AuthPortal() {
   const [session, setSession] = useState<PortalSession | null>(null)
+  const [sidebarPreference, setSidebarPreference] = useState<SidebarPreference | null>(null)
   const [checking, setChecking] = useState(true)
   const [connectionError, setConnectionError] = useState<string | null>(null)
   const [sessionNotice, setSessionNotice] = useState<string | null>(null)
   const [revision, setRevision] = useState(0)
   const [route, setRoute] = useState<PortalRoute>(() => portalRoute(window.location.pathname) ?? LOGIN_PATH)
+
+  const acceptSession = useCallback((data: PortalSession) => {
+    setSidebarPreference(prior => {
+      if (!data.authenticated) return null
+      return sameSidebarSession(prior, data) ? prior : { userId: data.user.id, role: data.user.role, csrfToken: data.csrf_token, collapsed: true }
+    })
+    setSession(data)
+  }, [])
+
+  const changeDesktopCollapsed = useCallback((collapsed: boolean) => {
+    if (!session?.authenticated) return
+    // A stale action from a remounted or replaced dashboard cannot overwrite
+    // a different account/session's preference.
+    setSidebarPreference(prior => sameSidebarSession(prior, session) && prior ? { ...prior, collapsed } : prior)
+  }, [session])
 
   const refreshSession = useCallback((message?: string) => {
     setSession(null)
@@ -29,7 +52,7 @@ export default function AuthPortal() {
     const controller = new AbortController()
     void getSession(controller.signal).then(data => {
       if (!controller.signal.aborted) {
-        setSession(data)
+        acceptSession(data)
         setConnectionError(null)
         setChecking(false)
       }
@@ -41,7 +64,7 @@ export default function AuthPortal() {
       }
     })
     return () => controller.abort()
-  }, [revision])
+  }, [revision, acceptSession])
 
   useEffect(() => {
     if (checking) return
@@ -74,7 +97,7 @@ export default function AuthPortal() {
         refreshSession()
         return { ok: false, message: 'Sign-in couldn’t be verified. Try again.' }
       }
-      setSession(confirmed)
+      acceptSession(confirmed)
       setSessionNotice(null)
       setConnectionError(null)
       return { ok: true }
@@ -84,7 +107,8 @@ export default function AuthPortal() {
     }
   }
 
-  if (session?.authenticated) return <Dashboard session={session} route={route === LOGIN_PATH ? DASHBOARD_PATH : route} onNavigate={navigate} refreshSession={refreshSession} sessionNotice={sessionNotice} />
+  if (session?.authenticated) return <Dashboard session={session} route={route === LOGIN_PATH ? DASHBOARD_PATH : route} onNavigate={navigate} refreshSession={refreshSession} sessionNotice={sessionNotice}
+    desktopCollapsed={sameSidebarSession(sidebarPreference, session) && sidebarPreference !== null ? sidebarPreference.collapsed : true} onDesktopCollapsed={changeDesktopCollapsed} />
   if (checking && route !== LOGIN_PATH) return <main className="route-not-found" role="status"><p>Checking your session…</p></main>
   return <App checking={checking} connectionError={connectionError} onRetry={() => refreshSession()} onSignIn={login} />
 }
