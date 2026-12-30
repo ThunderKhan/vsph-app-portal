@@ -5,6 +5,8 @@ import { connectDatabase } from "../src/db.js";
 import { normalizeEmail, validEmail, hashPassword } from "../src/security.js";
 import { destinations } from "../src/access.js";
 import { serializable,wouldLockout,creationTimes } from "../src/management-policy.js";
+import {appendAudit,auditEvent,auditChanges,operatorActor,userTarget,appTarget,directTarget} from "../src/audit.js";
+const record=(tx,action,events)=>appendAudit(tx,operatorActor,"operator "+action,{kind:"exit",code:0},events);
 
 const roles = new Set(["superadmin","admin","user"]);
 // Only fixed, operator-safe messages from our own input checks may be printed.
@@ -73,8 +75,11 @@ async function execute(db,[action,first,second,...extra]) {
     if (!Object.hasOwn(destinations,first)) throw new OperatorInputError("Unknown application. Use crm or lms.");
     const enabled=action==="enable-app";
     await db.$transaction(async tx=>{
-      const current=await tx.application.findUniqueOrThrow({where:{key:first},select:{enabled:true}});
-      if(current.enabled!==enabled)await tx.application.update({where:{key:first},data:{enabled,updatedAt:new Date()}});
+      const current=await tx.application.findUniqueOrThrow({where:{key:first},select:{key:true,enabled:true}});
+      if(current.enabled!==enabled){
+        await tx.application.update({where:{key:first},data:{enabled,updatedAt:new Date()}});
+        await record(tx,action,[auditEvent("application.updated",appTarget(current),auditChanges(current,{enabled}))]);
+      }
     },serializable);
     return;
   }
@@ -84,23 +89,40 @@ async function execute(db,[action,first,second,...extra]) {
   if (action==="create") {
     if (!roles.has(second)) throw new OperatorInputError("Unknown role. Use superadmin, admin or user.");
     if (user) throw new OperatorInputError("Account already exists. To set a new password, use change-password with the account email.");
-    await db.user.create({data:{email,role:second,passwordHash:await askPassword(email),...creationTimes()}});
+    const passwordHash=await askPassword(email);
+    await db.$transaction(async tx=>{
+      const created=await tx.user.create({data:{email,role:second,passwordHash,...creationTimes()},select:{id:true,email:true,role:true,active:true}});
+      await record(tx,action,[auditEvent("user.created",userTarget(created),[{field:"role",to:created.role},{field:"active",to:created.active}])]);
+    },serializable);
     return;
   }
   if (!user) throw new OperatorInputError("Portal account does not exist in this database.");
   if (action==="set-name") {
     const displayName=normalizeDisplayName(second);
     await db.$transaction(async tx=>{
-      const current=await tx.user.findUniqueOrThrow({where:{id:user.id},select:{displayName:true}});
-      if(current.displayName!==displayName)await tx.user.update({where:{id:user.id},data:{displayName,updatedAt:new Date()}});
+      const current=await tx.user.findUniqueOrThrow({where:{id:user.id},select:{id:true,email:true,displayName:true}});
+      if(current.displayName!==displayName){
+        await tx.user.update({where:{id:user.id},data:{displayName,updatedAt:new Date()}});
+        await record(tx,action,[auditEvent("user.updated",userTarget(current),[{field:"display_name"}])]);
+      }
     },serializable);
     return;
   }
   if (action==="grant" || action==="revoke") {
     if (!Object.hasOwn(destinations,second)) throw new OperatorInputError("Unknown application. Use crm or lms.");
-    if(action==="grant") await db.grant.upsert({where:{userId_appKey:{userId:user.id,appKey:second}},
-      create:{userId:user.id,appKey:second},update:{}});
-    else await db.grant.deleteMany({where:{userId:user.id,appKey:second}});
+    const pair={userId:user.id,appKey:second};
+    await db.$transaction(async tx=>{
+      const current=await tx.user.findUniqueOrThrow({where:{id:user.id},select:{id:true,email:true}});
+      const t=directTarget(current,{key:second});
+      if(action==="grant"){
+        if(await tx.grant.findUnique({where:{userId_appKey:pair}}))return;
+        await tx.grant.create({data:pair});
+        await record(tx,action,[auditEvent("direct_grant.added",t)]);
+      }else{
+        const deleted=(await tx.grant.deleteMany({where:pair})).count;
+        if(deleted)await record(tx,action,[auditEvent("direct_grant.removed",t)]);
+      }
+    },serializable);
     return;
   }
   const data={sessionVersion:{increment:1}};
@@ -113,7 +135,13 @@ async function execute(db,[action,first,second,...extra]) {
     // Session-only revocation is not a profile/credential modification.
     const recorded=Object.hasOwn(data,"passwordHash")||(Object.hasOwn(data,"active")&&data.active!==current.active);
     await tx.user.update({where:{id:user.id},data:{...data,...(recorded?{updatedAt:new Date()}:{})}});
-    await tx.session.deleteMany({where:{userId:user.id}});
+    const revoked=(await tx.session.deleteMany({where:{userId:user.id}})).count;
+    // Only semantic changes, not an already-matching status or empty session
+    // cleanup, are recorded. Never include password/hash/session contents.
+    const changes=auditChanges(current,data);
+    if(Object.hasOwn(data,"passwordHash"))changes.push({field:"password"});
+    if(revoked)changes.push({field:"sessions_revoked"});
+    if(changes.length)await record(tx,action,[auditEvent("user.updated",userTarget(current),changes)]);
   },serializable);
 }
 

@@ -3,7 +3,7 @@ import App from './App'
 import Dashboard from './Dashboard'
 import PasswordChange from './PasswordChange'
 import { changePassword, getSession, PortalApiError, signIn, signInError, signOut } from './portal-api'
-import { DASHBOARD_PATH, LOGIN_PATH, PASSWORD_CHANGE_PATH, isAdminRoute, portalRoute, setPortalRoute, type DashboardRoute, type PortalRoute } from './portal-routes'
+import { DASHBOARD_PATH, LOGIN_PATH, PASSWORD_CHANGE_PATH, isSuperadminRoute, portalRoute, setPortalRoute, type DashboardRoute, type PortalRoute } from './portal-routes'
 import type { AuthenticatedSession, PortalRole, PortalSession, SignInCredentials, SignInResult } from './portal-api'
 
 function samePrincipal(first: AuthenticatedSession, second: PortalSession): second is AuthenticatedSession {
@@ -20,7 +20,7 @@ function sameSidebarSession(preference: SidebarPreference | null, session: Authe
 function authorizedRoute(session: PortalSession|null, route: PortalRoute): PortalRoute {
   if (!session?.authenticated) return LOGIN_PATH
   if (session.user.must_change_password) return PASSWORD_CHANGE_PATH
-  if (route === LOGIN_PATH || route === PASSWORD_CHANGE_PATH || (isAdminRoute(route) && session.user.role !== 'superadmin')) return DASHBOARD_PATH
+  if (route === LOGIN_PATH || route === PASSWORD_CHANGE_PATH || (isSuperadminRoute(route) && session.user.role !== 'superadmin')) return DASHBOARD_PATH
   return route
 }
 

@@ -14,3 +14,6 @@
 - **User:** only explicit active app grants, including no grants.
 - **Frequently visited:** per-account portal launch acceptance aggregate, not target product sign-in or product activity.
 - **Dashboard:** canonical authenticated /dashboard home; /apps all allowed applications.
+
+- **Portal audit event:** actual eligible portal-management outcome with recorded actor, time, affected record, action, result and sanitized change markers. Not product usage, raw server logs or invented historical events.
+- **Audit watermark:** committed sequence ID restricting a filtered multi-page read/export to one stable view; later events are excluded until refresh.

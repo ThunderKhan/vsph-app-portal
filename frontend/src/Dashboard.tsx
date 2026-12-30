@@ -1,7 +1,7 @@
 import { useCallback, useEffect, useId, useRef, useState, type FormEvent, type KeyboardEvent, type MouseEvent, type ReactNode, type RefObject } from 'react'
 import { getApps, getFrequentApps, getSession, isExpired, launchApp, PortalActorMismatchError, PortalApiError, signOut } from './portal-api'
 import type { AuthenticatedSession, FrequentApp, PortalApp, PortalSession } from './portal-api'
-import { adminSectionRoute, isAdminRoute, type DashboardRoute } from './portal-routes'
+import { AUDIT_LOG_PATH, adminSectionRoute, isAdminRoute, type DashboardRoute } from './portal-routes'
 import { SidebarIcon } from '@phosphor-icons/react/Sidebar'
 import { SidebarSimpleIcon } from '@phosphor-icons/react/SidebarSimple'
 import { HouseIcon } from '@phosphor-icons/react/House'
@@ -15,7 +15,9 @@ import { ArrowRightIcon } from '@phosphor-icons/react/ArrowRight'
 import { XIcon } from '@phosphor-icons/react/X'
 import { GearSixIcon } from '@phosphor-icons/react/GearSix'
 import { ShieldCheckIcon } from '@phosphor-icons/react/ShieldCheck'
+import { ListChecksIcon } from '@phosphor-icons/react/ListChecks'
 import Administration from './Administration'
+import AuditLog from './AuditLog'
 import AccountAvatar from './SharedAccountAvatar'
 
 // Official local Phosphor 2.1.10 (MIT). Direct imports keep the rest of
@@ -35,6 +37,7 @@ const icons = {
   close: XIcon,
   settings: GearSixIcon,
   administration: ShieldCheckIcon,
+  audit: ListChecksIcon,
 } as const
 
 type IconName = keyof typeof icons
@@ -428,6 +431,7 @@ export default function Dashboard({ session, route, onNavigate, refreshSession, 
             <ul className="dashboard-nav-group dashboard-admin-inner">{administrationNavigation.map(item => <li key={item.route}><a className="dashboard-nav-row dashboard-admin-child" href={item.route} aria-current={route === item.route ? 'page' : selectedAdminSection === item.route ? 'location' : undefined} onClick={event => localNavigation(event, () => go(item.route))}><span className="dashboard-nav-label">{item.name}</span></a></li>)}</ul>
           </div>
         </li>}
+        {session.user.role==='superadmin'&&<li><a href={AUDIT_LOG_PATH} className="dashboard-nav-row" aria-current={route===AUDIT_LOG_PATH?'page':undefined} aria-label="Audit log" title={isCollapsed?'Audit log':undefined} onClick={event=>localNavigation(event,()=>go(AUDIT_LOG_PATH))}><Icon name="audit" active={route===AUDIT_LOG_PATH}/><span className="dashboard-nav-label">Audit log</span></a></li>}
         </ul></div>
         {authorized.length > 0 && <div className="dashboard-nav-applications" inert={isCollapsed} aria-hidden={isCollapsed || undefined}><div className="dashboard-nav-appgroup dashboard-applications-inner"><p className="dashboard-nav-heading">Applications</p><ul className="dashboard-nav-group">{authorized.map(app => <li key={app.key}>
           <button type="button" className="dashboard-nav-row dashboard-nav-app" disabled={isBusy} aria-label={`Open ${app.name}`} title={isCollapsed ? app.name : undefined} onClick={() => void launch(app.key)}><AppMark app={app} /><span className="dashboard-nav-label">{app.name}</span><Icon name="chevron" className="dashboard-nav-trailing" /></button>
@@ -442,7 +446,7 @@ export default function Dashboard({ session, route, onNavigate, refreshSession, 
         <Welcome go={() => go('/apps')} />
         <section className="dashboard-section" aria-label="Your apps"><SectionHeader title="Your apps"><a className="dashboard-show-all" href="/apps" onClick={event => localNavigation(event, () => go('/apps'))}>Show all <span className="dashboard-show-all-icon"><Icon name="chevron" /></span></a></SectionHeader>{appBody(authorized)}</section>
         <section className="dashboard-section" aria-label="Frequently visited"><SectionHeader title="Frequently visited" />{historyBody(history?.kind === 'ready' ? history.apps : [])}</section>
-      </> : route === '/apps' ? <section className="dashboard-page" aria-labelledby="all-apps-heading"><h1 id="all-apps-heading">All apps</h1><div className="dashboard-filter-bar"><p className="dashboard-page-description">{query.trim() ? `Results for “${query.trim()}”` : 'Each app has its own sign-in.'}</p>{query.trim() && <button type="button" className="text-action" onClick={() => { setQuery(''); setFocusRevision(value => value + 1) }}>Clear search</button>}</div>{appBody(matches, Boolean(query.trim()))}</section> : route === '/recent' ? <section className="dashboard-page" aria-labelledby="recent-heading"><h1 id="recent-heading">Recent</h1><p className="dashboard-page-description">Apps you have opened through this portal, most recent first.</p>{historyBody(recent)}</section> : route === '/settings' ? <Settings searchModifier={searchModifier} /> : isAdminRoute(route) && session.user.role==='superadmin' ? <Administration session={session} route={route} navigate={go} refreshSession={refreshSession} reloadCatalog={reload} /> : <Profile session={session} />)}
+      </> : route === '/apps' ? <section className="dashboard-page" aria-labelledby="all-apps-heading"><h1 id="all-apps-heading">All apps</h1><div className="dashboard-filter-bar"><p className="dashboard-page-description">{query.trim() ? `Results for “${query.trim()}”` : 'Each app has its own sign-in.'}</p>{query.trim() && <button type="button" className="text-action" onClick={() => { setQuery(''); setFocusRevision(value => value + 1) }}>Clear search</button>}</div>{appBody(matches, Boolean(query.trim()))}</section> : route === '/recent' ? <section className="dashboard-page" aria-labelledby="recent-heading"><h1 id="recent-heading">Recent</h1><p className="dashboard-page-description">Apps you have opened through this portal, most recent first.</p>{historyBody(recent)}</section> : route === '/settings' ? <Settings searchModifier={searchModifier} /> : route===AUDIT_LOG_PATH && session.user.role==='superadmin' ? <AuditLog session={session} refreshSession={refreshSession}/> : isAdminRoute(route) && session.user.role==='superadmin' ? <Administration session={session} route={route} navigate={go} refreshSession={refreshSession} reloadCatalog={reload} /> : <Profile session={session} />)}
     </main>
   </div>
 }

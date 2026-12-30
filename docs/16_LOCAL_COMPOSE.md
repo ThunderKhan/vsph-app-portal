@@ -104,3 +104,7 @@ The migration gate advances the copied schema if needed. Bootstrap detects exist
 ## Verification
 
 The repository includes an isolated hosted Docker workflow that runs the exact `docker compose up --build -d` entry point, checks private port bindings and proxy boundaries, performs a real browser login and organization create, then removes only test containers (retaining the test volume) and rebuilds with different bootstrap values. It verifies the original account/password, session and organization remain valid. The workflow uses only fresh synthetic credentials, never real local/production data. See the review ticket for actual recorded results, not just planned checks.
+
+### Audit log update
+
+Keep the existing private root `.env`, Compose project and named MariaDB volume; after switching to the reviewed branch, run `docker compose up --build -d`. The provision service applies the additive audit ledger migration. Do not run `down -v`, recreate the database or reinitialize secrets. The audit log starts recording actual eligible events after this upgrade; it cannot recover earlier history. Sign in with the existing superadmin account, expand the sidebar if needed and open General → Audit log (`/audit-log`). A first-use empty state is legitimate. Create or update synthetic portal records only if intentionally testing; no CRM/LMS changes or real-account/email activity. Copy/download/print are deliberate local export operations; treat exported actor/target metadata as private. [Audit contract](17_AUDIT_LOG_CONTRACT.md).

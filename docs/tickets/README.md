@@ -21,5 +21,6 @@ States: OPEN, IN_PROGRESS (optional), IN_REVIEW, DONE (on merge)/DONE, BLOCKED, 
 | [TCT-007 — Local Docker Compose](TCT-007-local-compose.md) | Existing verified portal review; private local cold start and persistence | Slot |
 | [TCT-008 — Administration navigation](TCT-008-administration-navigation.md) | Owner-directed three-section sidebar and per-user access | Slot |
 | [TCT-009 — Admin record experience and verified filters](TCT-009-admin-record-experience.md) | Owner-directed record editing, selection, filter/table and timestamp refinement | Slot |
+| [TCT-010 — Read-only portal audit log](TCT-010-portal-audit-log.md) | Owner-directed, verified TCT-006/009 management and portal database baseline | Slot |
 
 No production deployment follows from ticket backlog. See [template](TEMPLATE.md), [parallel rules](PARALLEL.md), [MVP](../02_MVP.md) and [decisions](../14_DECISIONS.md).

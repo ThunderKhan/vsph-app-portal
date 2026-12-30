@@ -59,3 +59,5 @@ Management shows disabled records and configuration. `organization_id:null` deno
 ## Verification and upgrade
 
 Follow [existing-install upgrade instructions](13_OPERATIONS.md); use existing isolated MariaDB, credentials and secret, no reset/recreate. Populated DB migration must prove old identity/password/session/grant/name/history preservation, built-ins retained, old users not forced to change. Run actual MariaDB integration, actor/role/CSRF/pending/negative/concurrency/path/last-superadmin/grant-source tests and real browser create → restricted change → re-login → grant and deny/revoke flows. Include old dashboard/auth regression and responsive keyboard states, no real users or external communication. Record exact tested revision and results in [TCT-006](tickets/TCT-006-portal-management.md); human acceptance and any production rollout remain separate.
+
+TCT-010 introduces a separate read-only portal audit log and cursor API: see [17_AUDIT_LOG_CONTRACT](17_AUDIT_LOG_CONTRACT.md). It does not change management entitlement or product boundaries. Actual mutation auditing is atomic and sanitized; pre-audit history is not fabricated.

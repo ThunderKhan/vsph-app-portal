@@ -1,7 +1,7 @@
 // Product paths are portal configuration, not arbitrary browser redirects.
 export const destinations=Object.freeze({crm:"/crm/v2/login",lms:"/lms/login"});
 export const isBuiltin=key=>Object.hasOwn(destinations,key);
-const reserved=new Set(["admin","api","portal-api","dashboard","login","logout","apps","profile","change-password","auth","assets","static","vite","src","public","health","preview","management","manage","settings","favicon","robots","sitemap","recent","branding","licenses"]);
+const reserved=new Set(["admin","api","portal-api","dashboard","login","logout","apps","profile","change-password","auth","assets","static","vite","src","public","health","preview","management","manage","settings","favicon","robots","sitemap","recent","branding","licenses","audit-log"]);
 export const validKey=value=>typeof value==="string" && /^[a-z][a-z0-9-]{1,63}$/.test(value);
 export const validNewAppKey=key=>validKey(key)&&!reserved.has(key)&&!isBuiltin(key);
 export function validCustomLaunchPath(key,value) {

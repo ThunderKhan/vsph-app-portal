@@ -1,13 +1,14 @@
 export const LOGIN_PATH = '/login'
 export const DASHBOARD_PATH = '/dashboard'
 export const PASSWORD_CHANGE_PATH = '/change-password'
+export const AUDIT_LOG_PATH = '/audit-log'
 export const ADMIN_ROUTES = ['/admin', '/admin/applications', '/admin/users'] as const
 export type AdminSectionRoute = typeof ADMIN_ROUTES[number]
 export type AdminUserRoute = `/admin/users/${number}`
 export type AdminOrganizationRoute = `/admin/organizations/${number}`
 export type AdminAppRoute = `/admin/applications/${string}`
 export type AdminRoute = AdminSectionRoute | AdminUserRoute | AdminOrganizationRoute | AdminAppRoute
-export const DASHBOARD_ROUTES = ['/dashboard', '/apps', '/recent', '/profile', '/settings', ...ADMIN_ROUTES] as const
+export const DASHBOARD_ROUTES = ['/dashboard', '/apps', '/recent', '/profile', '/settings', AUDIT_LOG_PATH, ...ADMIN_ROUTES] as const
 export type DashboardRoute = typeof DASHBOARD_ROUTES[number] | AdminRoute
 export type PortalRoute = typeof LOGIN_PATH | typeof PASSWORD_CHANGE_PATH | DashboardRoute
 
@@ -33,6 +34,7 @@ export function isAdminAppRoute(path:string): path is AdminAppRoute {return admi
 export function isAdminRoute(path: string): path is AdminRoute {
   return ADMIN_ROUTES.includes(path as AdminSectionRoute) || isAdminUserRoute(path) || isAdminOrganizationRoute(path) || isAdminAppRoute(path)
 }
+export function isSuperadminRoute(path:string): boolean {return path===AUDIT_LOG_PATH||isAdminRoute(path)}
 export function adminUserRoute(id: number): AdminUserRoute {
   if (!Number.isSafeInteger(id) || id < 1) throw new Error('Invalid portal user identifier')
   return `/admin/users/${id}`
@@ -61,7 +63,7 @@ export function routeTitle(path: PortalRoute) {
   if (isAdminUserRoute(path)) return 'Edit user'
   if (isAdminOrganizationRoute(path)) return 'Edit organization'
   if (isAdminAppRoute(path)) return 'Edit app'
-  return ({ '/login': 'Sign in', '/dashboard': 'For you', '/apps': 'All apps', '/recent': 'Recent', '/profile': 'Profile', '/settings': 'Settings', '/change-password': 'Change password', '/admin': 'Organizations', '/admin/applications': 'Applications', '/admin/users': 'Users' } as const)[path]
+  return ({ '/login': 'Sign in', '/dashboard': 'For you', '/apps': 'All apps', '/recent': 'Recent', '/profile': 'Profile', '/settings': 'Settings', '/audit-log': 'Audit log', '/change-password': 'Change password', '/admin': 'Organizations', '/admin/applications': 'Applications', '/admin/users': 'Users' } as const)[path]
 }
 
 export function setPortalRoute(path: PortalRoute, replace = true) {

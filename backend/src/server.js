@@ -222,6 +222,8 @@ async function start() {
     await db.organizationMembership.count();
     await db.organizationApplication.count();
     await db.organizationGrant.count();
+    await db.auditSequence.findUniqueOrThrow({where:{id:1}});
+    await db.auditEvent.findFirst();
     const server=createApp(db,config).listen(config.port,config.bindHost,
       ()=>console.log(`Portal API listening on port ${config.port}.`));
     server.on("error",async()=>{console.error("Portal listener unavailable."); await db.$disconnect(); process.exit(1);});

@@ -3,6 +3,8 @@ import {randomBytes} from "node:crypto";
 import {normalizeEmail,validEmail,hashPassword} from "./security.js";
 import {isBuiltin,validKey,validNewAppKey,validCustomLaunchPath,launchPathFor} from "./registry.js";
 import {roles,plainText,strongPassword,serializable,wouldLockout,managementUser,managementDates,creationTimes,hasChanges} from "./management-policy.js";
+import {actorSnapshot,auditEvent,auditChanges,appendAudit,auditQuery,auditPage,failedTarget,
+  userTarget,orgTarget,appTarget,memberTarget,orgAppTarget,directTarget,scopedTarget} from "./audit.js";
 
 class RequestError extends Error {
   constructor(status,code){super(code);this.status=status;this.code=code;}
@@ -11,8 +13,8 @@ const fail=(status,code)=>{throw new RequestError(status,code);};
 const invalid=()=>fail(400,"invalid_request");
 const missing=()=>fail(404,"not_found");
 const conflict=()=>fail(409,"conflict");
-const done=(body,status=200)=>({status,body});
-const empty=()=>done(null,204);
+const done=(body,status=200,events=[])=>({status,body,events});
+const empty=(events=[])=>done(null,204,events);
 const timestamps={createdAt:true,updatedAt:true};
 const userSelect={id:true,email:true,displayName:true,role:true,active:true,mustChangePassword:true,...timestamps};
 const appSelect={key:true,name:true,description:true,launchPath:true,enabled:true,...timestamps};
@@ -102,7 +104,7 @@ async function createUser(tx,actor,req){
   const temporary_password=temporaryPassword(address);
   const u=await tx.user.create({data:{email:address,displayName,role:newRole,
     passwordHash:await hashPassword(temporary_password),mustChangePassword:true,...creationTimes()},select:userSelect});
-  return done({user:managementUser(u),temporary_password},201);
+  return done({user:managementUser(u),temporary_password},201,[auditEvent("user.created",userTarget(u),[{field:"role",to:u.role},{field:"active",to:u.active}])]);
 }
 async function updateUser(tx,actor,req){
   const b=fields(req.body,[],["display_name","role","active"]);
@@ -113,19 +115,22 @@ async function updateUser(tx,actor,req){
   if(Object.hasOwn(b,"active"))patch.active=bool(b.active);
   if(!hasChanges(u,patch))return done({user:managementUser(u)});
   if(await wouldLockout(tx,u,patch))fail(409,"last_superadmin");
+  const changes=auditChanges(u,patch);
   const authChanged=(Object.hasOwn(patch,"role")&&patch.role!==u.role)||
     (Object.hasOwn(patch,"active")&&patch.active!==u.active);
   if(authChanged){
     patch.sessionVersion={increment:1};
     await tx.session.deleteMany({where:{userId:u.id}});
   }
-  return done({user:managementUser(await tx.user.update({where:{id:u.id},data:{...patch,updatedAt:new Date()},select:userSelect}))});
+  const updated=await tx.user.update({where:{id:u.id},data:{...patch,updatedAt:new Date()},select:userSelect});
+  return done({user:managementUser(updated)},200,[auditEvent("user.updated",userTarget(updated),changes)]);
 }
 async function createOrg(tx,actor,req){
   const b=fields(req.body,["key","name"]);
   const orgKey=key(b.key);
   if(await tx.organization.findUnique({where:{key:orgKey},select:{id:true}}))conflict();
-  return done({organization:managementOrg(await tx.organization.create({data:{key:orgKey,name:text(b.name,80),...creationTimes()},select:orgSelect}))},201);
+  const o=await tx.organization.create({data:{key:orgKey,name:text(b.name,80),...creationTimes()},select:orgSelect});
+  return done({organization:managementOrg(o)},201,[auditEvent("organization.created",orgTarget(o),[{field:"enabled",to:o.enabled}])]);
 }
 async function updateOrg(tx,actor,req){
   const b=fields(req.body,[],["name","enabled"]);
@@ -134,14 +139,16 @@ async function updateOrg(tx,actor,req){
   if(Object.hasOwn(b,"name"))patch.name=text(b.name,80);
   if(Object.hasOwn(b,"enabled"))patch.enabled=bool(b.enabled);
   if(!hasChanges(o,patch))return done({organization:managementOrg(o)});
-  return done({organization:managementOrg(await tx.organization.update({where:{id:o.id},data:{...patch,updatedAt:new Date()},select:orgSelect}))});
+  const updated=await tx.organization.update({where:{id:o.id},data:{...patch,updatedAt:new Date()},select:orgSelect});
+  return done({organization:managementOrg(updated)},200,[auditEvent("organization.updated",orgTarget(updated),auditChanges(o,patch))]);
 }
 async function createApp(tx,actor,req){
   const b=fields(req.body,["key","name","description","launch_path"]);
   if(!validNewAppKey(b.key)||!validCustomLaunchPath(b.key,b.launch_path))invalid();
   if(await tx.application.findUnique({where:{key:b.key},select:{key:true}}))conflict();
-  return done({app:managementApp(await tx.application.create({data:{key:b.key,name:text(b.name,80),
-    description:text(b.description,240,false),launchPath:b.launch_path,enabled:false,...creationTimes()},select:appSelect}))},201);
+  const a=await tx.application.create({data:{key:b.key,name:text(b.name,80),description:text(b.description,240,false),
+    launchPath:b.launch_path,enabled:false,...creationTimes()},select:appSelect});
+  return done({app:managementApp(a)},201,[auditEvent("application.created",appTarget(a),[{field:"enabled",to:a.enabled}])]);
 }
 async function updateApp(tx,actor,req){
   const b=fields(req.body,[],["name","description","launch_path","enabled"]);
@@ -159,86 +166,143 @@ async function updateApp(tx,actor,req){
   const combined={...a,...patch};
   if(combined.enabled&&!launchPathFor(combined))invalid();
   if(!hasChanges(a,patch))return done({app:managementApp(a)});
-  return done({app:managementApp(await tx.application.update({where:{key:a.key},data:{...patch,updatedAt:new Date()},select:appSelect}))});
+  const updated=await tx.application.update({where:{key:a.key},data:{...patch,updatedAt:new Date()},select:appSelect});
+  return done({app:managementApp(updated)},200,[auditEvent("application.updated",appTarget(updated),auditChanges(a,patch))]);
 }
 async function membership(tx,actor,req,add){
   const organizationId=id(req.params.orgId),userId=id(req.params.userId);
   const o=await getOrg(tx,organizationId),u=await getUser(tx,userId);
   const pair={organizationId,userId};
+  const t=memberTarget(o,u);
   if(add){
     enabledOrg(o);activeUser(u);
-    await tx.organizationMembership.upsert({where:{organizationId_userId:pair},create:pair,update:{}});
-  }else await tx.organizationMembership.deleteMany({where:pair});
-  return empty();
+    if(await tx.organizationMembership.findUnique({where:{organizationId_userId:pair}}))return empty();
+    await tx.organizationMembership.create({data:pair});
+    return empty([auditEvent("membership.added",t)]);
+  }
+  // Membership deletion implicitly revokes only its scoped grants. Capture the
+  // actual dependent keys before the FK cascade, in this same transaction.
+  const scoped=await tx.organizationGrant.findMany({where:pair,select:{appKey:true},orderBy:{appKey:"asc"}});
+  const deleted=await tx.organizationMembership.deleteMany({where:pair});
+  if(!deleted.count)return empty();
+  return empty([auditEvent("membership.removed",t),
+    ...scoped.map(g=>auditEvent("scoped_grant.removed",scopedTarget(o,u,{key:g.appKey}),[{field:"cascade_membership"}]))]);
 }
 async function organizationApp(tx,actor,req,add){
   const organizationId=id(req.params.orgId),appKey=key(req.params.appKey);
   const o=await getOrg(tx,organizationId),a=await getApp(tx,appKey);
   const pair={organizationId,appKey};
+  const t=orgAppTarget(o,a);
   if(add){
     enabledOrg(o);if(!launchPathFor(a))conflict();
-    await tx.organizationApplication.upsert({where:{organizationId_appKey:pair},create:pair,update:{}});
-  }else await tx.organizationApplication.deleteMany({where:pair});
-  return empty();
+    if(await tx.organizationApplication.findUnique({where:{organizationId_appKey:pair}}))return empty();
+    await tx.organizationApplication.create({data:pair});
+    return empty([auditEvent("organization_application.added",t)]);
+  }
+  const scoped=await tx.organizationGrant.findMany({where:pair,select:{membership:{select:{user:{select:{id:true,email:true}}}}},
+    orderBy:{userId:"asc"}});
+  const deleted=await tx.organizationApplication.deleteMany({where:pair});
+  if(!deleted.count)return empty();
+  return empty([auditEvent("organization_application.removed",t),
+    ...scoped.map(g=>auditEvent("scoped_grant.removed",scopedTarget(o,g.membership.user,a),[{field:"cascade_availability"}]))]);
 }
 async function directGrant(tx,actor,req,add){
   const userId=id(req.params.userId),appKey=key(req.params.appKey);
   const u=await getUser(tx,userId),a=await getApp(tx,appKey);
   const pair={userId,appKey};
+  const t=directTarget(u,a);
   if(add){
     activeUser(u);usableApp(a);
-    await tx.grant.upsert({where:{userId_appKey:pair},create:pair,update:{}});
-  }else await tx.grant.deleteMany({where:pair});
-  return empty();
+    if(await tx.grant.findUnique({where:{userId_appKey:pair}}))return empty();
+    await tx.grant.create({data:pair});
+    return empty([auditEvent("direct_grant.added",t)]);
+  }
+  const deleted=(await tx.grant.deleteMany({where:pair})).count;
+  return empty(deleted?[auditEvent("direct_grant.removed",t)]:[]);
 }
 async function organizationGrant(tx,actor,req,add){
   const organizationId=id(req.params.orgId),userId=id(req.params.userId),appKey=key(req.params.appKey);
   const o=await getOrg(tx,organizationId),u=await getUser(tx,userId),a=await getApp(tx,appKey);
   const triple={organizationId,userId,appKey};
+  const t=scopedTarget(o,u,a);
   if(add){
     enabledOrg(o);activeUser(u);usableApp(a);
     if(!await tx.organizationMembership.findUnique({where:{organizationId_userId:{organizationId,userId}}})||
        !await tx.organizationApplication.findUnique({where:{organizationId_appKey:{organizationId,appKey}}}))conflict();
-    await tx.organizationGrant.upsert({where:{organizationId_userId_appKey:triple},create:triple,update:{}});
-  }else await tx.organizationGrant.deleteMany({where:triple});
-  return empty();
+    if(await tx.organizationGrant.findUnique({where:{organizationId_userId_appKey:triple}}))return empty();
+    await tx.organizationGrant.create({data:triple});
+    return empty([auditEvent("scoped_grant.added",t)]);
+  }
+  const deleted=(await tx.organizationGrant.deleteMany({where:triple})).count;
+  return empty(deleted?[auditEvent("scoped_grant.removed",t)]:[]);
+}
+
+async function readAudit(tx,actor,req){
+  bodyless(req);
+  const query=auditQuery(req.originalUrl);
+  if(!query)invalid();
+  const page=await auditPage(tx,actor,query);
+  if(!page)invalid();
+  return done(page);
 }
 
 export function registerManagement(app,db,principal,csrfRequired) {
   const base="/portal-api/manage";
-  const withActor=(handler,{body=false,mutation=false}={})=>async(req,res,next)=>{
+  const withActor=(handler,{body=false,mutation=false,query=false,audit=null}={})=>async(req,res)=>{
+    let verified=null,result;
     try{
-      const result=await db.$transaction(async tx=>{
+      result=await db.$transaction(async tx=>{
         const actor=await principal(req,res,tx);
         if(!actor)fail(401,"authentication_required");
         if(actor.mustChangePassword)fail(403,"password_change_required");
         if(actor.role!=="superadmin")fail(403,"forbidden");
-        if(req.originalUrl.includes("?"))invalid();
+        if(audit)verified=actorSnapshot(actor);
+        if(!query&&req.originalUrl.includes("?"))invalid();
         if(mutation&&!body)bodyless(req);
-        return handler(tx,actor,req);
+        const result=await handler(tx,actor,req);
+        if(audit&&result.events.length)
+          await appendAudit(tx,verified,audit.operation,{kind:"http",code:result.status},result.events);
+        return result;
       },serializable);
-      // In particular, a temporary credential is returned only after COMMIT.
-      return result.status===204?res.status(204).end():res.status(result.status).json(result.body);
     }catch(e){
-      if(e instanceof RequestError)return res.status(e.status).json({code:e.code});
-      if(["P2002","P2003"].includes(e?.code))return res.status(409).json({code:"conflict"});
-      // Unknown/transaction errors fail closed. Never emit their data/details.
-      return next(e);
+      const status=e instanceof RequestError?e.status:["P2002","P2003"].includes(e?.code)?409:503;
+      const code=e instanceof RequestError?e.code:status===409?"conflict":"unavailable";
+      // A verified management action's failure can be logged only after its
+      // business transaction has rolled back. Never log raw input/errors.
+      // Reverify the same current actor; audit outage must not mask the denial.
+      if(verified&&audit&&[400,404,409,503].includes(status)){
+        try{
+          await db.$transaction(async tx=>{
+            const current=await principal(req,res,tx);
+            if(!current||current.id!==verified.id||current.role!=="superadmin"||current.mustChangePassword)return;
+            await appendAudit(tx,verified,audit.operation,{kind:"http",code:status},
+              [auditEvent(audit.action,failedTarget(audit.action.split(".")[0]))],"failure",code);
+          },{...serializable,maxWait:1000,timeout:3000});
+        }catch{/* Preserve the actual denial; never claim an event was saved. */}
+      }
+      return res.status(status).json({code});
     }
+    // A post-commit response/delivery error must never create a contradictory
+    // failed-mutation record: the transaction's business action already won.
+    return result.status===204?res.status(204).end():res.status(result.status).json(result.body);
   };
   const jsonType=(req,res,next)=>req.is("application/json")?next():res.status(415).json({code:"invalid_request"});
   const json=express.json({limit:8192,strict:true});
-  const write=(method,route,handler)=>app[method](base+route,csrfRequired,jsonType,json,withActor(handler,{body:true,mutation:true}));
-  const link=(route,handler)=>{
+  const operation=(method,route,action)=>({action,operation:method.toUpperCase()+" "+base+route});
+  const write=(method,route,handler,action)=>app[method](base+route,csrfRequired,jsonType,json,
+    withActor(handler,{body:true,mutation:true,audit:operation(method,route,action)}));
+  const link=(route,handler,type)=>{
     for(const method of ["put","delete"])app[method](base+route,csrfRequired,
-      withActor((tx,actor,req)=>handler(tx,actor,req,method==="put"),{mutation:true}));
+      withActor((tx,actor,req)=>handler(tx,actor,req,method==="put"),{mutation:true,
+        audit:operation(method,route,type+(method==="put"?".added":".removed"))}));
   };
   app.get(base,withActor(registry));
-  write("post","/users",createUser);write("patch","/users/:id",updateUser);
-  write("post","/organizations",createOrg);write("patch","/organizations/:id",updateOrg);
-  write("post","/apps",createApp);write("patch","/apps/:appKey",updateApp);
-  link("/organizations/:orgId/members/:userId",membership);
-  link("/organizations/:orgId/apps/:appKey",organizationApp);
-  link("/users/:userId/grants/:appKey",directGrant);
-  link("/organizations/:orgId/members/:userId/apps/:appKey",organizationGrant);
+  app.get(base+"/audit",withActor(readAudit,{query:true}));
+  write("post","/users",createUser,"user.created");write("patch","/users/:id",updateUser,"user.updated");
+  write("post","/organizations",createOrg,"organization.created");write("patch","/organizations/:id",updateOrg,"organization.updated");
+  write("post","/apps",createApp,"application.created");write("patch","/apps/:appKey",updateApp,"application.updated");
+  link("/organizations/:orgId/members/:userId",membership,"membership");
+  link("/organizations/:orgId/apps/:appKey",organizationApp,"organization_application");
+  link("/users/:userId/grants/:appKey",directGrant,"direct_grant");
+  link("/organizations/:orgId/members/:userId/apps/:appKey",organizationGrant,"scoped_grant");
 }

@@ -8,6 +8,7 @@ and PLAYWRIGHT_CHROMIUM_EXECUTABLE; all captures exclude credentials.
 """
 import os, pathlib, subprocess, time, urllib.request, urllib.parse, secrets, re, tempfile
 from playwright.sync_api import sync_playwright
+from audit_smoke import audit_browser_smoke
 F=pathlib.Path(__file__).resolve().parents[1]
 B=F.parent/'backend'
 origin='http://127.0.0.1:5173'; api=origin+'/portal-api'
@@ -307,6 +308,12 @@ with tempfile.TemporaryDirectory() as tmp:
                 app_detail.get_by_role('button',name='Enable app',exact=True).wait_for()
                 u.reload(wait_until='domcontentloaded');u.get_by_text('No apps are available to this account.',exact=False).wait_for()
                 print('PASS revoke, direct grant, and disable affect actual launcher',flush=True)
+                audit_browser_smoke(owner,q,origin,logins['user']['id'])
+                u.goto(origin+'/audit-log',wait_until='domcontentloaded')
+                u.wait_for_url(origin+'/dashboard')
+                assert not u.get_by_role('link',name='Audit log',exact=True).count()
+                assert user.request.get(api+'/manage/audit').status==403
+                print('PASS normal account direct Audit log access denied',flush=True)
                 # Existing user or reserved admin cannot access management; mobile focus and no overflow.
                 mobile=context(viewport={'width':320,'height':740},has_touch=True,reduced_motion='reduce')
                 login(mobile,'portal-owner@example.invalid',pw);m=mobile.new_page();m.set_default_timeout(12000)

@@ -14,6 +14,7 @@
 | D-010 | Confirmed | Per-account authorized POST launch summary only, GET read-only compatibility, frequent list intersects current grants and active registry; not downstream product usage. |
 | D-011 | Authorized | TCT-006 real fully activated superadmin management of portal users, organizations, membership, available apps, registry and explicit user grants (direct or scoped). Membership/availability alone confer none. Last usable superadmin guard; no entity deletion, no product tenancy/account/SSO. |
 | D-012 | Authorized | New managed users receive generated temporary password shown once, must change before protected operations, revoke sessions on change and sign in again. No automatic email. Existing local identities/grants/sessions retained by additive migration. |
+| D-013 | Authorized | TCT-010 read-only fully activated superadmin portal audit log, real eligible mutation/outcome events, no legacy backfill, safe fixed operation/changes metadata, keyset snapshot filters and explicit local export. No CRM/LMS product audit or raw logs/secrets. |
 
 Framework decision: the owner chose the same backend stack as CRM, rather than the initially proposed alternate backend. No previous framework implementation is a deliverable or deployable artifact.
 

@@ -5,12 +5,16 @@ import os
 import pathlib
 import secrets
 import subprocess
+import sys
 import time
 import urllib.error
 import urllib.request
 from playwright.sync_api import sync_playwright
 
 ROOT = pathlib.Path(__file__).resolve().parents[1]
+sys.path.insert(0, str(ROOT / "frontend" / "tests"))
+from audit_smoke import audit_browser_smoke
+
 ORIGIN = "http://localhost:5173"
 API = ORIGIN + "/portal-api"
 OWNER = "compose-owner@example.test"
@@ -149,7 +153,7 @@ def main():
         page.set_default_timeout(15000)
         errors, external = [], []
         page.on("pageerror", lambda _error: errors.append(True))
-        page.on("request", lambda request: external.append(True) if not request.url.startswith(ORIGIN + "/") else None)
+        page.on("request", lambda request: external.append(True) if not request.url.startswith((ORIGIN + "/", "blob:" + ORIGIN + "/", "data:")) else None)
         login(page, OWNER, password)
         first = snapshot(context)
         assert len(first["users"]) == 1 and first["users"][0]["role"] == "superadmin"
@@ -359,6 +363,9 @@ def main():
         print("PASS actual sidebar disclosure, legacy bookmark, nested user access, organization availability, explicit scoped/direct grants and revoke", flush=True)
         print("PASS real Docker cold start, login with ~29 KiB localhost cookies, CSRF and duplicate cookie rejection, private ports, proxy host/origin, management mutation", flush=True)
 
+        prior_audit = audit_browser_smoke(context, page, ORIGIN, owner_id)
+        assert any(event["actor"]["kind"] == "system" and event["status"] == {"kind": "exit", "code": 0} for event in prior_audit["events"])
+
         cold_logs = compose("logs", "--no-color", "provision", "backend", "frontend", capture=True)
         assert password not in cold_logs and PADDING_MARKER not in cold_logs, "Credential or Cookie fixture appeared in cold-start logs"
 
@@ -372,6 +379,7 @@ def main():
         page.get_by_role("row", name=ORG, exact=False).wait_for()
         retained = snapshot(context)
         assert retained["user_id"] == owner_id
+        assert context.request.get(API + "/manage/audit?limit=25").json() == prior_audit, "Existing audit events or watermark changed during restart"
         assert len(retained["users"]) == 2 and {item["email"] for item in retained["users"]} == {OWNER,user_email}
         assert any(grant["user_id"]==user["id"] and grant["app_key"]=="lms" and grant["organization_id"]==saved["id"] for grant in retained["grants"])
         assert not any(grant["user_id"]==user["id"] and grant["app_key"]=="crm" and grant["organization_id"] is None for grant in retained["grants"])
@@ -386,7 +394,7 @@ def main():
         browser.close()
     logs = compose("logs", "--no-color", "provision", "backend", "frontend", capture=True)
     assert password not in logs and second not in logs and PADDING_MARKER not in logs, "Credential or Cookie fixture appeared in logs"
-    print("PASS docker compose down/up --build preserves users, original password, sessions, organizations; changed bootstrap skipped; no credential logs", flush=True)
+    print("PASS docker compose down/up --build preserves users, original password, sessions, organizations and audit ledger; changed bootstrap skipped; no credential logs", flush=True)
 
 
 if __name__ == "__main__":

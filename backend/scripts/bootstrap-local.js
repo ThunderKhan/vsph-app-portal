@@ -3,6 +3,7 @@ import {connectDatabase} from "../src/db.js";
 import {databaseConfig,mode} from "../src/config.js";
 import {normalizeEmail,validEmail,hashPassword} from "../src/security.js";
 import {strongPassword,serializable,creationTimes} from "../src/management-policy.js";
+import {appendAudit,auditEvent,bootstrapActor,userTarget} from "../src/audit.js";
 
 // Initial owner provisioning only for the explicitly local portal. Never log
 // input values, DB connection strings, password hashes or exception internals.
@@ -35,10 +36,12 @@ async function provision(db,{email,password}) {
     try{
       return await db.$transaction(async tx=>{
         if(await tx.user.count()!==0)return false;
-        await tx.user.create({data:{
+        const created=await tx.user.create({data:{
           email,role:"superadmin",passwordHash:await hashPassword(password),
           active:true,mustChangePassword:false,...creationTimes()
-        }});
+        },select:{id:true,email:true,role:true,active:true}});
+        await appendAudit(tx,bootstrapActor,"bootstrap-local",{kind:"exit",code:0},
+          [auditEvent("user.created",userTarget(created),[{field:"role",to:created.role},{field:"active",to:created.active}])]);
         return true;
       },serializable);
     }catch(e){

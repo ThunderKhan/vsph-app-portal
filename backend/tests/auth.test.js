@@ -85,7 +85,8 @@ before(async()=>{
   assert.equal(await db.application.count({where:{key:{in:["crm","lms"]}}}),2);
 });
 beforeEach(async()=>{
-  await db.$transaction([db.session.deleteMany(),db.organization.deleteMany(),db.grant.deleteMany(),db.user.deleteMany(),db.loginWindow.deleteMany()]);
+  await db.$transaction([db.session.deleteMany(),db.organization.deleteMany(),db.grant.deleteMany(),db.user.deleteMany(),
+    db.loginWindow.deleteMany(),db.auditEvent.deleteMany(),db.auditSequence.update({where:{id:1},data:{lastId:0}})]);
   await db.application.deleteMany({where:{key:{notIn:["crm","lms"]}}});
   // Reset only synthetic test fixtures, including newly editable built-in labels.
   await db.application.update({where:{key:"crm"},data:{name:"VSPH CRM",description:"Customer management",
@@ -642,10 +643,10 @@ test("dynamic application registry rejects unsafe and duplicate routes and prote
   for(const value of [
     "//evil.invalid/login","https://evil.invalid/login","/review-tool/../login","/review-tool/%2f/login",
     "/review-tool/login?next=https://evil.invalid","/review-tool/login#fragment","/review-tool/\\evil/login",
-    "/dashboard/login","/review-tool/admin/login","/review-tool/branding/login","/review-tool//login",
+    "/dashboard/login","/review-tool/admin/login","/review-tool/branding/login","/review-tool/audit-log/login","/review-tool//login",
     "/review-tool/login/","/review-tool/Login","/review-tool/notlogin","/other/login",
   ])assert.equal((await mutate(owner,"/apps","POST",{...base,launch_path:value})).status,400);
-  for(const k of ["crm","lms","admin","portal-api","branding","licenses","recent","Upper","x"]){
+  for(const k of ["crm","lms","admin","portal-api","branding","licenses","recent","audit-log","Upper","x"]){
     assert.equal((await mutate(owner,"/apps","POST",{...base,key:k,launch_path:`/${k}/login`})).status,400);
   }
   assert.equal((await mutate(owner,"/apps","POST",{...base,enabled:true})).status,400);
@@ -827,6 +828,191 @@ test("management record timestamps retain unknown legacy dates and record only a
   assert.equal(afterCli.createdAt,null);assert.ok(afterCli.updatedAt>beforeCli.updatedAt);
   await cmd("disable-app","crm");
   assert.equal((await db.application.findUniqueOrThrow({where:{key:"crm"}})).updatedAt.toISOString(),afterCli.updatedAt.toISOString());
+});
+
+const auditRoute=manage+"/audit";
+async function auditRead(browser,query=""){
+  const r=await browser.request(auditRoute+query);
+  assert.equal(r.status,200);assert.match(r.headers.get("Cache-Control"),/no-store/);
+  return r.data;
+}
+
+test("actual privileged audit covers committed mutations, cascades, safe failures and actor-bound read-only history",async()=>{
+  await db.user.update({where:{id:users.superadmin.id},data:{displayName:"Audit Owner"}});
+  const owner=await ownerBrowser(),member=new Browser(),admin=new Browser(),anon=new Browser();
+  assert.equal((await member.signIn()).status,200);assert.equal((await admin.signIn("admin")).status,200);
+  await anon.request(state);
+  assert.deepEqual(await auditRead(owner),{user_id:users.superadmin.id,as_of_id:0,events:[],next_before_id:null});
+  for(const [b,status] of [[anon,401],[member,403],[admin,403]]){
+    assert.equal((await b.request(auditRoute)).status,status);
+    assert.equal((await mutate(b,"/organizations","POST",{key:"blocked",name:"Blocked"})).status,status);
+  }
+  assert.equal((await owner.request(manage+"/organizations",{method:"POST",csrf:null,body:{key:"blocked",name:"Blocked"}})).status,403);
+  assert.equal((await owner.request(manage+"/organizations",{method:"POST",sourceOrigin:"https://evil.invalid",body:{key:"blocked",name:"Blocked"}})).status,403);
+  assert.equal((await owner.request(auditRoute,{method:"POST",body:{action:"user.created"}})).status,404);
+  assert.equal(await db.auditEvent.count(),0);
+
+  const made=await mutate(owner,"/users","POST",{email:"audit-member@example.invalid",display_name:"Audit Member"});
+  assert.equal(made.status,201);
+  const user=made.data.user,temp=made.data.temporary_password,memberId=user.id;
+  const pending=new Browser();
+  assert.equal((await pending.signIn(user.email,false,{password:temp})).status,200);
+  assert.equal((await pending.request(auditRoute)).status,403);
+  assert.equal((await mutate(pending,"/organizations","POST",{key:"blocked",name:"Blocked"})).status,403);
+  const org=await addOrganization(owner,"audit-org"),app=await addApplication(owner,"audit-tool");
+  const patchUser=`/users/${memberId}`,patchOrg=`/organizations/${org.id}`,patchApp=`/apps/${app.key}`;
+  assert.equal((await mutate(owner,patchUser,"PATCH",{role:"admin",display_name:"Audit Member Revised"})).status,200);
+  assert.equal((await mutate(owner,patchOrg,"PATCH",{name:"Audit Team"})).status,200);
+  const secretMarker="synthetic-secret-canary-"+randomBytes(18).toString("hex");
+  assert.equal((await mutate(owner,patchApp,"PATCH",{description:secretMarker,enabled:true})).status,200);
+  let count=await db.auditEvent.count();assert.equal(count,6);
+  for(const [path,body] of [[patchUser,{role:"admin",display_name:" Audit Member Revised "}],[patchOrg,{name:"Audit Team"}],[patchApp,{description:secretMarker,enabled:true}]])
+    assert.equal((await mutate(owner,path,"PATCH",body)).status,200);
+  assert.equal(await db.auditEvent.count(),count,"Normalized no-op writes are not events");
+  const membership=`/organizations/${org.id}/members/${memberId}`,availability=`/organizations/${org.id}/apps/${app.key}`,
+    direct=patchUser+`/grants/${app.key}`,scoped=membership+`/apps/${app.key}`;
+  for(const path of [membership,availability,direct,scoped]){
+    assert.equal((await mutate(owner,path,"PUT")).status,204);
+    assert.equal((await mutate(owner,path,"PUT")).status,204);
+  }
+  assert.equal(await db.auditEvent.count(),count+4);
+  for(const path of [direct,scoped]){
+    assert.equal((await mutate(owner,path,"DELETE")).status,204);
+    assert.equal((await mutate(owner,path,"DELETE")).status,204);
+  }
+  assert.equal((await mutate(owner,scoped,"PUT")).status,204);
+  assert.equal((await mutate(owner,membership,"DELETE")).status,204); // also removes scoped grant
+  assert.equal((await mutate(owner,membership,"PUT")).status,204);
+  assert.equal((await mutate(owner,scoped,"PUT")).status,204);
+  assert.equal((await mutate(owner,availability,"DELETE")).status,204); // also removes scoped grant
+  assert.equal(await db.organizationGrant.count({where:{userId:memberId}}),0);
+
+  const failures=[
+    [patchApp,"PATCH",{invalid_secret:secretMarker},400,"invalid_request"],
+    ["/users/2147483647","PATCH",{display_name:"Unavailable"},404,"not_found"],
+    ["/organizations","POST",{key:org.key,name:"Duplicate"},409,"conflict"],
+    [`/users/${users.superadmin.id}`,"PATCH",{active:false},409,"last_superadmin"],
+  ];
+  for(const [path,method,body,status,reason] of failures){
+    const response=await mutate(owner,path,method,body);
+    assert.equal(response.status,status);assert.equal(response.data.code,reason);
+  }
+  const data=await auditRead(owner,"?limit=100");
+  assert.equal(data.user_id,users.superadmin.id);assert.equal(data.next_before_id,null);
+  assert.equal(data.as_of_id,data.events[0].id);
+  const successful=data.events.filter(e=>e.outcome==="success"),failed=data.events.filter(e=>e.outcome==="failure");
+  assert.equal(failed.length,4);
+  assert.deepEqual(new Set(successful.map(e=>e.action)),new Set([
+    "user.created","user.updated","organization.created","organization.updated","application.created","application.updated",
+    "membership.added","membership.removed","organization_application.added","organization_application.removed",
+    "direct_grant.added","direct_grant.removed","scoped_grant.added","scoped_grant.removed"]));
+  for(const e of data.events){
+    assert.deepEqual(e.actor,{kind:"user",id:users.superadmin.id,email:users.superadmin.email,display_name:"Audit Owner"});
+    assert.ok(Number.isSafeInteger(e.id)&&new Date(e.occurred_at).toISOString()===e.occurred_at);
+    assert.equal(e.status.kind,"http");
+    if(e.outcome==="success"){
+      assert.equal(e.status.code,e.action.endsWith(".created")?201:e.action.endsWith(".updated")?200:204);
+      assert.equal(e.reason_code,null);assert.ok(e.target.id);
+    }else{
+      assert.equal(e.target.id,null);assert.deepEqual(e.changes,[]);assert.ok(e.reason_code);
+    }
+  }
+  const userUpdated=successful.find(e=>e.action==="user.updated");
+  assert.deepEqual(userUpdated.changes,[{field:"display_name"},{field:"role",from:"user",to:"admin"}]);
+  assert.deepEqual(userUpdated.target,{type:"user",id:String(memberId),label:user.email,user_id:memberId,organization_id:null,app_key:null});
+  const appUpdated=successful.find(e=>e.action==="application.updated");
+  assert.deepEqual(appUpdated.changes,[{field:"description"},{field:"enabled",from:false,to:true}]);
+  assert.ok(successful.some(e=>e.changes.some(c=>c.field==="cascade_membership")));
+  assert.ok(successful.some(e=>e.changes.some(c=>c.field==="cascade_availability")));
+  const serialized=JSON.stringify(data);
+  for(const secret of [temp,secretMarker,password,(await db.user.findUniqueOrThrow({where:{id:memberId}})).passwordHash])
+    assert.ok(!serialized.includes(secret),"Audit response must never include a credential or free-text marker");
+  const persisted=JSON.stringify(await db.auditEvent.findMany());
+  assert.ok(!persisted.includes(temp)&&!persisted.includes(secretMarker)&&!persisted.includes(password));
+});
+
+test("audit pagination and filters freeze a committed watermark, reject malformed queries and isolate actors",async()=>{
+  const owner=await ownerBrowser(),org=await addOrganization(owner,"watermark-org");
+  const path=`/organizations/${org.id}`;
+  for(let n=0;n<12;n++)assert.equal((await mutate(owner,path,"PATCH",{name:"Audit Name "+n})).status,200);
+  const filters="action=organization.updated&target_type=organization&actor_id="+users.superadmin.id+"&status_kind=http&status_code=200&outcome=success";
+  const first=await auditRead(owner,"?limit=3&"+filters);
+  assert.equal(first.events.length,3);assert.ok(first.next_before_id);
+  const earlier=await auditRead(owner,"?limit=100&"+filters+"&as_of_id="+first.as_of_id);
+  assert.equal(earlier.events.length,12);
+  // Later actual writes must not appear in a bounded export's remaining pages.
+  assert.equal((await mutate(owner,path,"PATCH",{name:"Newer Event"})).status,200);
+  const collected=[...first.events];let cursor=first.next_before_id;
+  while(cursor!==null){
+    const page=await auditRead(owner,"?limit=3&"+filters+"&as_of_id="+first.as_of_id+"&before_id="+cursor);
+    assert.equal(page.as_of_id,first.as_of_id);assert.equal(page.user_id,first.user_id);
+    collected.push(...page.events);cursor=page.next_before_id;
+  }
+  assert.deepEqual(collected,earlier.events);
+  const latest=await auditRead(owner,"?limit=100&"+filters);
+  assert.equal(latest.events.length,13);assert.ok(latest.as_of_id>first.as_of_id);
+  const invalid=["?limit=0","?limit=101","?limit=01","?limit=2&limit=3","?before_id=1","?before_id=2&as_of_id=1",
+    "?as_of_id=2147483647","?actor_id=0","?target_type=other","?action=bad","?status_kind=other","?status_code=999",
+    "?status_kind=http&status_code=0","?outcome=other","?unexpected=1","?limit[]=2","?before_id=-1&as_of_id=1"];
+  for(const query of invalid)assert.equal((await owner.request(auditRoute+query)).status,400);
+  const zero=await auditRead(owner,"?as_of_id=0");assert.deepEqual(zero.events,[]);assert.equal(zero.next_before_id,null);
+  assert.deepEqual((await auditRead(owner,"?actor_id="+users.user.id)).events,[]);
+  const firstById=await db.auditSequence.findUniqueOrThrow({where:{id:1}});
+  assert.equal(firstById.lastId,latest.as_of_id);
+  assert.equal(await db.auditEvent.count(),latest.as_of_id);
+  // Competing actual successful writes allocate distinct committed ids.
+  const other=await addOrganization(owner,"another-watermark");
+  const responses=await Promise.all([
+    mutate(owner,path,"PATCH",{name:"Parallel First"}),
+    mutate(owner,`/organizations/${other.id}`,"PATCH",{name:"Parallel Second"})
+  ]);
+  assert.ok(responses.every(r=>[200,503].includes(r.status)));
+  const after=await auditRead(owner,"?limit=100&"+filters);
+  assert.equal(after.events.length,latest.events.length+responses.filter(r=>r.status===200).length);
+  assert.equal(new Set(after.events.map(e=>e.id)).size,after.events.length);
+  assert.ok(after.events.every((e,index)=>index===0||after.events[index-1].id>e.id));
+});
+
+test("audit append failure rolls back actual business mutation and counter, without masking generic failure",async()=>{
+  const owner=await ownerBrowser(),org=await addOrganization(owner,"rollback-org");
+  const before=await db.organization.findUniqueOrThrow({where:{id:org.id}});
+  const auditBefore=await auditRead(owner,"?limit=100");
+  // Only the explicitly guarded isolated test DB: simulate audit storage outage.
+  await db.$executeRawUnsafe("CREATE TRIGGER portal_audit_fixture_failure BEFORE INSERT ON portal_audit_events FOR EACH ROW SIGNAL SQLSTATE '45000' SET MESSAGE_TEXT = 'isolated audit fixture failure'");
+  try{
+    const change=await mutate(owner,`/organizations/${org.id}`,"PATCH",{name:"Must Roll Back"});
+    assert.equal(change.status,503);assert.deepEqual(change.data,{code:"unavailable"});
+    const create=await mutate(owner,"/users","POST",{email:"rollback-user@example.invalid",display_name:"Rollback User"});
+    assert.equal(create.status,503);assert.deepEqual(create.data,{code:"unavailable"});
+    assert.equal(await db.user.findUnique({where:{email:"rollback-user@example.invalid"}}),null);
+    assert.deepEqual(await db.organization.findUniqueOrThrow({where:{id:org.id}}),before);
+    assert.deepEqual(await auditRead(owner,"?limit=100"),auditBefore);
+    assert.equal((await db.auditSequence.findUniqueOrThrow({where:{id:1}})).lastId,auditBefore.as_of_id);
+  }finally{await db.$executeRawUnsafe("DROP TRIGGER portal_audit_fixture_failure");}
+  const accepted=await mutate(owner,`/organizations/${org.id}`,"PATCH",{name:"Actual Commit"});
+  assert.equal(accepted.status,200);
+  const after=await auditRead(owner,"?limit=100");
+  assert.equal(after.events.length,auditBefore.events.length+1);assert.equal(after.as_of_id,auditBefore.as_of_id+1);
+});
+
+test("trusted operator audit has honest exit status, no invented actor, and no no-op records",async()=>{
+  const owner=await ownerBrowser();
+  const run=promisify(execFile);
+  const cmd=(...args)=>run(process.execPath,["scripts/operator.js",...args],{
+    env:{...baseEnv,PORTAL_DATABASE_URL:testUrl},timeout:30000
+  });
+  await cmd("set-name",users.user.email,"Audit Operator Name");
+  await cmd("set-name",users.user.email," Audit Operator Name ");
+  await cmd("grant",users.user.email,"lms");await cmd("grant",users.user.email,"lms");
+  await cmd("revoke",users.user.email,"lms");await cmd("revoke",users.user.email,"lms");
+  const page=await auditRead(owner,"?status_kind=exit&status_code=0&outcome=success");
+  assert.equal(page.events.length,3);
+  assert.deepEqual(page.events.map(e=>e.operation),["operator revoke","operator grant","operator set-name"]);
+  for(const e of page.events){
+    assert.deepEqual(e.actor,{kind:"operator",id:null,email:null,display_name:null});
+    assert.deepEqual(e.status,{kind:"exit",code:0});assert.equal(e.reason_code,null);
+  }
+  assert.ok(!JSON.stringify(page).includes("Audit Operator Name"));
 });
 
 test("managed account temporary password is returned once, requires restricted change and revokes all old sessions",async()=>{
@@ -1062,6 +1248,11 @@ test("local owner bootstrap is create-on-empty only, rejects production and weak
   assert.equal(owner.displayName,null);
   assert.ok(owner.createdAt instanceof Date);
   assert.equal(owner.updatedAt.toISOString(),owner.createdAt.toISOString());
+  const initialAudit=await db.auditEvent.findMany();
+  assert.equal(initialAudit.length,1);
+  assert.equal(initialAudit[0].actorKind,"system");assert.equal(initialAudit[0].actorId,null);
+  assert.equal(initialAudit[0].operation,"bootstrap-local");assert.equal(initialAudit[0].statusKind,"exit");assert.equal(initialAudit[0].statusCode,0);
+  assert.equal(initialAudit[0].targetUserId,owner.id);
   assert.ok(await verifyPassword(initial,owner.passwordHash),"Initial password stored as a hash");
   await db.grant.create({data:{userId:owner.id,appKey:"lms"}});
   await db.appVisit.create({data:{userId:owner.id,appKey:"lms",visitCount:2,lastVisitedAt:new Date()}});
@@ -1093,6 +1284,7 @@ test("local owner bootstrap is create-on-empty only, rejects production and weak
   assert.equal(retained.role,"user");assert.equal(retained.active,false);
   assert.ok(retained.passwordHash===owner.passwordHash);
   assert.equal(await db.user.count(),1);
+  assert.deepEqual(await db.auditEvent.findMany(),initialAudit);
 });
 
 test("concurrent local first-start bootstrap cannot create more than one privileged account",async()=>{

@@ -133,3 +133,39 @@ model OrganizationGrant {
   @@index([organizationId,appKey])
   @@map("portal_organization_grants")
 }
+
+// Portal administration audit only. No entity FK or cascading deletion: the
+// immutable event identities are retained even if an entity later disappears.
+model AuditSequence {
+  id Int @id
+  lastId Int @default(0)
+  @@map("portal_audit_sequence")
+}
+
+model AuditEvent {
+  id Int @id
+  occurredAt DateTime @db.DateTime(3)
+  actorKind String @db.VarChar(16)
+  actorId Int?
+  actorEmail String? @db.VarChar(254)
+  actorDisplayName String? @db.VarChar(100)
+  action String @db.VarChar(48)
+  operation String @db.VarChar(128)
+  targetType String @db.VarChar(32)
+  targetId String? @db.VarChar(160)
+  targetLabel String @db.VarChar(400)
+  targetUserId Int?
+  targetOrganizationId Int?
+  targetAppKey String? @db.VarChar(64)
+  changes Json
+  statusKind String @db.VarChar(8)
+  statusCode Int
+  outcome String @db.VarChar(8)
+  reasonCode String? @db.VarChar(32)
+  @@index([action,id])
+  @@index([targetType,id])
+  @@index([actorId,id])
+  @@index([statusKind,statusCode,id])
+  @@index([outcome,id])
+  @@map("portal_audit_events")
+}
