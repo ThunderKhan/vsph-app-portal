@@ -32,4 +32,4 @@ After building, install Python Playwright and Chromium once (`python -m pip inst
 python tests/portal_browser.py
 ```
 
-The test serves only the local built files, checks desktop/mobile layout, logo and favicon, 3:1 field-boundary contrast, keyboard focus, compensated squircle corners and circular fallback, enabled pointer hover/press and reduced motion, native form validation and password visibility. It also confirms there is no network submission, browser session or storage activity.
+The test serves only the local built files, checks desktop/mobile layout, logo and favicon, 3:1 field-boundary contrast, keyboard focus, compensated squircle corners and circular fallback, enabled pointer hover/press and reduced motion, field-specific inline validation driven by native validity flags, correction timing, 16px input text and accessible password visibility. It also confirms there is no network submission, browser session or storage activity.

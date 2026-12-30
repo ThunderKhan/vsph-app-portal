@@ -1,4 +1,4 @@
-import { useState, type FormEvent } from 'react'
+import { useState, type FocusEvent, type FormEvent } from 'react'
 
 // Tabler outline geometry for the book and arrow icons is
 // adapted from VSPH Leads (v3.41.1, MIT). See public/licenses/tabler-icons.txt.
@@ -33,15 +33,66 @@ function Intro() {
   </aside>
 }
 
+type Field = 'email' | 'password'
+type FieldErrors = Partial<Record<Field, string>>
+
+function validationMessage(field: Field, input: HTMLInputElement): string | undefined {
+  // Use native constraint validity only; never read the user's input text.
+  if (input.validity.valid) return undefined
+  if (input.validity.valueMissing) {
+    return field === 'email' ? 'Enter a fictional work email.' : 'Enter a fictional password.'
+  }
+  if (field === 'email' && input.validity.typeMismatch) return 'Use an email address like name@example.invalid.'
+  return field === 'email' ? 'Check the email format.' : 'Check the password field.'
+}
+
+function FieldError({ field, message }: { field: Field; message?: string }) {
+  return message ? <p id={`${field}-error`} role="alert" className="field-error">{message}</p> : null
+}
+
 function SignInForm() {
   const [showPassword, setShowPassword] = useState(false)
   const [submitted, setSubmitted] = useState(false)
+  const [errors, setErrors] = useState<FieldErrors>({})
+
+  function onFieldBlur(field: Field, event: FocusEvent<HTMLDivElement>) {
+    if (submitted) return
+    // The reveal toggle is part of the password field, so moving focus within
+    // that field must not show a validation error.
+    if (event.relatedTarget instanceof Node && event.currentTarget.contains(event.relatedTarget)) return
+    const input = event.currentTarget.querySelector('input')
+    if (!input) return
+    const message = validationMessage(field, input)
+    setErrors(previous => previous[field] === message ? previous : { ...previous, [field]: message })
+  }
+
+  function onFieldInput(field: Field, input: HTMLInputElement) {
+    // Once shown, preserve errors until the field is actually valid. Untouched
+    // fields get their first feedback on blur or a submit attempt. Native
+    // input events also cover pasting the same text after form.reset().
+    const message = validationMessage(field, input)
+    setErrors(previous => previous[field] && previous[field] !== message ? { ...previous, [field]: message } : previous)
+    if (submitted) setSubmitted(false)
+  }
 
   function onSubmit(event: FormEvent<HTMLFormElement>) {
-    // This is deliberately a non-authenticating UI preview. Never read, log,
-    // transmit or persist field values; clear the fields after local feedback.
+    // Preview-only: inspect native constraint flags, not credential values.
+    // No API calls, credential reads, logs, storage, sessions or navigation.
     event.preventDefault()
-    event.currentTarget.reset()
+    const form = event.currentTarget
+    const email = form.querySelector<HTMLInputElement>('#email')
+    const password = form.querySelector<HTMLInputElement>('#password')
+    if (!email || !password) return
+    const next = { email: validationMessage('email', email), password: validationMessage('password', password) }
+    setErrors(next)
+    if (next.email || next.password) {
+      setSubmitted(false)
+      const firstInvalid = next.email ? email : password
+      firstInvalid.focus()
+      return
+    }
+    form.reset()
+    setErrors({})
     setShowPassword(false)
     setSubmitted(true)
   }
@@ -52,23 +103,29 @@ function SignInForm() {
       <p id="preview-hint">Preview only. Use fictional credentials.</p>
     </div>
 
-    <form aria-labelledby="signin-heading" aria-describedby="preview-hint" onSubmit={onSubmit}>
-      <div className="form-field">
+    <form aria-labelledby="signin-heading" aria-describedby="preview-hint" noValidate onSubmit={onSubmit}>
+      <div className="form-field" onBlur={event => onFieldBlur('email', event)}>
         <label htmlFor="email">Work email</label>
         <div className="input-wrap">
-          <input id="email" type="email" placeholder="name@example.invalid" autoComplete="off" required spellCheck={false} autoCapitalize="none" />
+          <input id="email" type="email" placeholder="name@example.invalid" autoComplete="off" required spellCheck={false} autoCapitalize="none" autoCorrect="off"
+            aria-invalid={Boolean(errors.email)} aria-describedby={errors.email ? 'email-error' : undefined}
+            onInput={event => onFieldInput('email', event.currentTarget)} />
           <Icon name="mail" />
         </div>
+        <FieldError field="email" message={errors.email} />
       </div>
 
-      <div className="form-field">
+      <div className="form-field" onBlur={event => onFieldBlur('password', event)}>
         <label htmlFor="password">Password</label>
         <div className="input-wrap">
-          <input id="password" type={showPassword ? 'text' : 'password'} autoComplete="off" required />
-          <button className="password-toggle" aria-label={showPassword ? 'Hide password' : 'Show password'} aria-pressed={showPassword} type="button" onClick={() => setShowPassword(value => !value)}>
+          <input id="password" type={showPassword ? 'text' : 'password'} autoComplete="off" required spellCheck={false} autoCapitalize="none" autoCorrect="off"
+            aria-invalid={Boolean(errors.password)} aria-describedby={errors.password ? 'password-error' : undefined}
+            onInput={event => onFieldInput('password', event.currentTarget)} />
+          <button className="password-toggle" aria-controls="password" aria-label={showPassword ? 'Hide password' : 'Show password'} aria-pressed={showPassword} type="button" onClick={() => setShowPassword(value => !value)}>
             <Icon name={showPassword ? 'eye-off' : 'eye'} />
           </button>
         </div>
+        <FieldError field="password" message={errors.password} />
       </div>
 
       <button className="primary-action" type="submit"><span>Try sign-in</span><Icon name="arrow" /></button>

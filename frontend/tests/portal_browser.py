@@ -50,6 +50,8 @@ def main():
             external = []
             writes = []
             errors = []
+            document_requests = []
+            page.on("request", lambda request: document_requests.append(request.url) if request.is_navigation_request() else None)
             page.on("pageerror", lambda error: errors.append(str(error)))
 
             def intercept(route):
@@ -87,6 +89,7 @@ def main():
             page.keyboard.press("Tab")
             assert page.evaluate("document.activeElement.id==='email'")
             assert page.get_by_label("Work email").evaluate("input => getComputedStyle(input).outlineStyle !== 'none'")
+            page.get_by_label("Work email").fill("motion-check@example.invalid")
             shape_supported = page.evaluate("CSS.supports('corner-shape: squircle') && CSS.supports('border-radius: calc(1px * 1.840896415)')")
             radius_factor = 1.840896415 if shape_supported else 1
             for selector, baseline in ((".signin-panel", 28), ("#email", 10), (".primary-action", 10), (".password-toggle", 8)):
@@ -122,7 +125,7 @@ def main():
                   }
                 }""")
                 assert page.locator(".signin-panel").evaluate("el => parseFloat(getComputedStyle(el).borderTopLeftRadius)") == 28
-                page.reload(wait_until="networkidle")
+            page.reload(wait_until="networkidle")
             page.mouse.move(1, 1)
             page.evaluate("document.activeElement?.blur()")
             if screenshots:
@@ -130,26 +133,75 @@ def main():
                 output.mkdir(parents=True, exist_ok=True)
                 page.screenshot(path=str(output / "portal-login-desktop.png"), animations="disabled", full_page=True)
 
+            # Validation is quiet until focus leaves the field; the message
+            # is associated, remains while invalid, and clears only when valid.
+            email = page.get_by_label("Work email")
+            password = page.get_by_label("Password", exact=True)
+            assert email.get_attribute("name") is None
+            assert password.get_attribute("name") is None
+            assert email.get_attribute("autocomplete") == "off"
+            assert password.get_attribute("autocomplete") == "off"
+            assert password.get_attribute("spellcheck") == "false"
+            assert password.get_attribute("autocapitalize") == "none"
+            email.fill("invalid-email")
+            assert not page.locator("#email-error").count()
+            password.focus()
+            assert page.locator("#email-error").is_visible()
+            assert email.get_attribute("aria-invalid") == "true"
+            assert email.get_attribute("aria-describedby") == "email-error"
+            email.fill("still-invalid")
+            assert page.locator("#email-error").is_visible()
+            email.fill("preview@example.invalid")
+            assert not page.locator("#email-error").count()
+            assert email.get_attribute("aria-invalid") == "false"
+            assert email.get_attribute("aria-describedby") is None
+
+            # Blank submit surfaces both inline errors, focuses the first,
+            # and never simulates a server request or authentication result.
+            page.reload(wait_until="networkidle")
+            before_submit = len(document_requests)
             page.get_by_role("button", name="Try sign-in", exact=True).click()
-            assert page.get_by_label("Work email").evaluate("input=>input.validity.valueMissing")
+            assert email.evaluate("input=>input.validity.valueMissing")
             assert page.evaluate("document.activeElement.id==='email'")
+            assert page.locator("#email-error").is_visible()
+            assert page.locator("#password-error").is_visible()
             assert not page.get_by_role("status").count()
-            page.get_by_label("Work email").fill("invalid-email")
+            email.fill("invalid-email")
             page.get_by_role("button", name="Try sign-in", exact=True).click()
-            assert page.get_by_label("Work email").evaluate("input=>input.validity.typeMismatch")
+            assert email.evaluate("input=>input.validity.typeMismatch")
+            assert page.locator("#email-error").is_visible()
             assert not page.get_by_role("status").count()
-            page.get_by_label("Work email").fill("preview@example.invalid")
-            page.get_by_label("Password", exact=True).fill("fictional-test-value")
+            email.fill("preview@example.invalid")
+            password.fill("fictional-test-value")
+            assert not page.locator(".field-error").count()
+            password.focus()
+            page.keyboard.press("Tab")
             show = page.get_by_role("button", name="Show password")
-            show.click()
-            assert page.get_by_label("Password", exact=True).get_attribute("type") == "text"
-            assert page.get_by_role("button", name="Hide password").get_attribute("aria-pressed") == "true"
-            page.get_by_role("button", name="Hide password").click()
-            assert page.get_by_label("Password", exact=True).get_attribute("type") == "password"
+            assert show.get_attribute("aria-controls") == "password"
+            assert show.evaluate("el=>el===document.activeElement")
+            page.keyboard.press("Space")
+            assert password.get_attribute("type") == "text"
+            hide = page.get_by_role("button", name="Hide password")
+            assert hide.get_attribute("aria-pressed") == "true"
+            assert hide.get_attribute("aria-controls") == "password"
+            page.keyboard.press("Space")
+            assert password.get_attribute("type") == "password"
             page.get_by_role("button", name="Try sign-in", exact=True).click()
             assert page.get_by_role("status").is_visible()
-            assert page.get_by_label("Work email").input_value() == ""
-            assert page.get_by_label("Password", exact=True).input_value() == ""
+            assert email.input_value() == ""
+            assert password.input_value() == ""
+            assert not page.locator(".field-error").count()
+            assert len(document_requests) == before_submit
+            email.fill("preview@example.invalid")
+            assert not page.get_by_role("status").count()
+            password.fill("another-fictional-value")
+            password.press("Enter")
+            assert page.get_by_role("status").is_visible()
+            assert email.input_value() == "" and password.input_value() == ""
+            page.keyboard.press("Tab")
+            assert page.get_by_role("status").is_visible()
+            assert not page.locator(".field-error").count()
+            assert len(document_requests) == before_submit
             assert page.url == origin + "/"
             assert page.evaluate("localStorage.length===0 && sessionStorage.length===0")
             assert not context.cookies()
@@ -163,6 +215,10 @@ def main():
                 page.get_by_role("heading", name="Sign in to VSPH").wait_for()
                 assert page.evaluate("document.documentElement.scrollWidth<=window.innerWidth"), width
                 assert page.get_by_role("button", name="Try sign-in", exact=True).is_visible(), width
+                for selector in ("#email", "#password"):
+                    assert page.locator(selector).evaluate("el=>parseFloat(getComputedStyle(el).fontSize)>=16"), (width, selector)
+                toggle_box = page.locator(".password-toggle").bounding_box()
+                assert min(toggle_box["width"], toggle_box["height"]) >= 44, (width, toggle_box)
                 for selector in (".signin-panel", "#email", ".primary-action", ".password-toggle"):
                     radius = page.locator(selector).evaluate("el => parseFloat(getComputedStyle(el).borderTopLeftRadius)")
                     box = page.locator(selector).bounding_box()
@@ -175,7 +231,7 @@ def main():
             assert not external, external
             assert not writes, writes
             browser.close()
-        print("PASS: desktop, tablet and mobile layout; VSPH artwork/fav; local password reveal; truthful preview feedback; contrast/focus, static panel, corners/fallback, reduced motion; zero submissions/storage/cookies/remote requests.")
+        print("PASS: desktop, tablet and mobile layout; VSPH artwork/fav; local password reveal/aria-controls; inline validation and recovery; ≥16px inputs/44px eye target; truthful preview feedback; contrast/focus, static panel, corners/fallback, reduced motion; zero submissions/storage/cookies/remote requests.")
     finally:
         server.terminate()
         server.wait(timeout=10)

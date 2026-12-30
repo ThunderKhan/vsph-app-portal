@@ -32,3 +32,18 @@ Evidence: independent source-matched browser test for 55352b5 passed, including 
 **Decision:** current preview meets the applicable core guidance. No immediate mandatory visual change found; preserve UI pending the user's requested design directions. Real password-manager integration, authentication, reset, cancellation/failure states, application grants and target authorization remain gated by TCT-002 and TCT-003; no live route changes.
 
 See [TCT tracker](tickets/README.md), [Security](12_SECURITY.md), [design](06_design.md) and [VSPH DESIGN](../DESIGN.md).
+
+## Follow-up — applied concrete login guidance
+
+The default layout/palette, original VSPH artwork, reference-matched split and previously tested Distill/Unslop/Microcopy/Apple interaction system remain intact. This implementation applies the applicable parts of all six installed skills, rather than treating installation as implementation.
+
+| Finding (heuristic, priority) | Applied change and verification |
+| --- | --- |
+| H5 error prevention / H9 recovery — medium | Field-local, text-plus-color errors begin on blur or submit, remain while invalid, clear when valid, and are associated via `aria-invalid` / `aria-describedby`. Empty and malformed fictional email requests focus the first invalid input. Use native validity flags without reading credential values. |
+| H4 consistency / H7 flexibility — medium | Inputs render at 16px at desktop and mobile widths. Email keeps contextual keyboard/type, password reveal switches type while disabling spellcheck, autocorrect and automatic capitalization. |
+| H3 control / H6 recognition — small | The existing keyboard-operable 44px reveal button now explicitly controls `#password` via `aria-controls` and retains dynamic accessible label and pressed state. Moving focus to its own reveal control does not trigger a premature error. |
+| H1 status / H8 simplicity — retained | The CTA reports truthfully that sign-in is unavailable and nothing was sent. Both fields clear only on a valid local preview attempt. Status clears when entering new values. No misleading network spinner or success claim. |
+
+**Applicability boundaries:** real authentication, account creation, password reset, social/Google, SMS/OTP, MFA, remember-me, password-manager autofill, session expiry/network recovery and app permission grants are not implemented in the preview. A password strength meter/checklist or confirmation field belongs to new-password forms, not sign-in. Native email validation uses an explicitly fictional example; password constraints are only required/nonempty, not invented business policy. The viewport does not request full-bleed rendering, so no artificial notch padding is added. No extra navigation, decorative surfaces, help links or fake account actions are added. Production guidance remains gated by TCT-002 and TCT-003.
+
+Acceptance: `cd frontend`, `npm ci`, `npm run typecheck`, `npm run build`, `python tests/portal_browser.py` (Python Playwright + Chromium). The scope includes keyboard focus, error timing and correction, reveal semantics, 16px fields, 44px control geometry, five responsive widths, compensated corners and their round fallback, pointer hover/press, reduced motion and zero credential submissions/network writes/browser storage/session cookies.

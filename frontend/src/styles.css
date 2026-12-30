@@ -11,6 +11,7 @@
   --line: #e4e7ec;
   --surface: #f7f8fa;
   --tint: #edf4fb;
+  --error: #9b2942;
   font-family: Inter, Arial, sans-serif;
   color: var(--vsph-navy);
   background: var(--vsph-grey);
@@ -122,13 +123,15 @@ form { display: grid; gap: 16px; }
   color: var(--vsph-navy);
   border: 1px solid color-mix(in srgb, var(--muted) 70%, var(--vsph-white));
   background: var(--vsph-white);
-  font-size: 14px;
+  font-size: 16px;
   transition: border-color .15s ease, box-shadow .15s ease;
 }
 .input-wrap input::placeholder { color: var(--muted); opacity: .88; }
 .input-wrap input:hover { border-color: color-mix(in srgb, var(--vsph-core-blue) 75%, var(--vsph-white)); }
 .input-wrap input:focus { border-color: var(--vsph-core-blue); outline: none; box-shadow: 0 0 0 3px color-mix(in srgb, var(--vsph-core-blue) 13%, transparent); }
 .input-wrap input:focus-visible { outline: 2px solid var(--vsph-core-blue); outline-offset: 2px; box-shadow: none; }
+.input-wrap input[aria-invalid="true"] { border-color: var(--error); }
+.field-error { color: var(--error); font-size: 13px; line-height: 1.45; margin: 0; }
 .input-wrap > svg, .password-toggle {
   position: absolute;
   right: 13px;
