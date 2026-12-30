@@ -19,3 +19,5 @@
 | [Ticket tracker](tickets/README.md) | TCT workflow/backlog |
 
 Start with [AGENTS](../AGENTS.md), [STATE](../STATE.md) and [ENGINEERING](../ENGINEERING.md). Root [DESIGN.md](../DESIGN.md) is brand authority, imported separately with UI branch. No plan or screenshot proves actual access enforcement.
+
+- [Login skill review](07_LOGIN_SKILL_REVIEW.md) — additional login skills and scoped audit.

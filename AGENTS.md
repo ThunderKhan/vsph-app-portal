@@ -43,6 +43,8 @@ The vendored .agents library is imported from official VSPH Leads commit [99335d
 | Test | 10-testing/tdd | 10-testing/python-testing-patterns |
 | Browser verification | 10-testing/playwright | 10-testing/e2e-testing-patterns |
 | UI craft | 05-ui-ux/interface-design | 02-anti-slop/impeccable, 03-typography-color/better-layout |
+| Login/form UI | 05-ui-ux/ux-login-signup | 05-ui-ux/ux-inputs-and-forms, 06-frontend/web-form-password-fields |
+| Login UX audit | 05-ui-ux/ux-heuristics-audit | 05-ui-ux/ux-error-recovery, 05-ui-ux/login-flow |
 | Product UI text | 21-product/better-microcopy | 02-anti-slop/impeccable |
 | React | 06-frontend/react-best-practices | 06-frontend/composition-patterns |
 | Accessibility | 16-accessibility/accessibility | 16-accessibility/wcag-audit-patterns |

@@ -1755,6 +1755,60 @@
       "commit": "f9b2acd00367720aee73ebc77cc2619f1fd75f0e",
       "status": "installed",
       "license_path": ".agents/sources/rileycx/better-microcopy/LICENSE"
+    },
+    {
+      "repository": "therealvandad/claude-web-skills",
+      "category": "06-frontend",
+      "skill": "web-form-password-fields",
+      "source_path": "skills/web-form-password-fields",
+      "commit": "a0ccbe54f8bebfbd65e2cea7874910c01c3cd2a2",
+      "status": "installed",
+      "license_path": ".agents/sources/therealvandad/claude-web-skills/LICENSE"
+    },
+    {
+      "repository": "uxcel-lab/product-skills",
+      "category": "05-ui-ux",
+      "skill": "ux-login-signup",
+      "source_path": "ux/screens/login-signup",
+      "commit": "5007cd0241ccaa51ae2e4681f9618912dc10e239",
+      "status": "installed",
+      "license_path": ".agents/sources/uxcel-lab/product-skills/LICENSE"
+    },
+    {
+      "repository": "uxcel-lab/product-skills",
+      "category": "05-ui-ux",
+      "skill": "ux-inputs-and-forms",
+      "source_path": "ux/components/inputs-and-forms",
+      "commit": "5007cd0241ccaa51ae2e4681f9618912dc10e239",
+      "status": "installed",
+      "license_path": ".agents/sources/uxcel-lab/product-skills/LICENSE"
+    },
+    {
+      "repository": "uxcel-lab/product-skills",
+      "category": "05-ui-ux",
+      "skill": "ux-error-recovery",
+      "source_path": "ux/flows/error-recovery",
+      "commit": "5007cd0241ccaa51ae2e4681f9618912dc10e239",
+      "status": "installed",
+      "license_path": ".agents/sources/uxcel-lab/product-skills/LICENSE"
+    },
+    {
+      "repository": "uxcel-lab/product-skills",
+      "category": "05-ui-ux",
+      "skill": "ux-heuristics-audit",
+      "source_path": "ux/audits/heuristics",
+      "commit": "5007cd0241ccaa51ae2e4681f9618912dc10e239",
+      "status": "installed",
+      "license_path": ".agents/sources/uxcel-lab/product-skills/LICENSE"
+    },
+    {
+      "repository": "nexu-io/open-design",
+      "category": "05-ui-ux",
+      "skill": "login-flow",
+      "source_path": "skills/login-flow",
+      "commit": "aab2390249f4ec90277dee0da01fb5d39ab9d695",
+      "status": "installed",
+      "license_path": ".agents/sources/nexu-io/open-design/LICENSE"
     }
   ]
 }

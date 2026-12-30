@@ -292,3 +292,9 @@ Some skills require separate tools, plugins or MCP servers.
 ## Portal-specific additions (not VSPH Leads baseline)
 
 - [better-microcopy](skills/21-product/better-microcopy/SKILL.md) — [pinned source](https://github.com/rileycx/better-microcopy/tree/f9b2acd00367720aee73ebc77cc2619f1fd75f0e), [author license](sources/rileycx/better-microcopy/LICENSE).
+- [web-form-password-fields](skills/06-frontend/web-form-password-fields/SKILL.md) — [pinned source](https://github.com/therealvandad/claude-web-skills/tree/a0ccbe54f8bebfbd65e2cea7874910c01c3cd2a2/skills/web-form-password-fields), [author license](sources/therealvandad/claude-web-skills/LICENSE).
+- [ux-login-signup](skills/05-ui-ux/ux-login-signup/SKILL.md) — [pinned source](https://github.com/uxcel-lab/product-skills/tree/5007cd0241ccaa51ae2e4681f9618912dc10e239/ux/screens/login-signup), [author license](sources/uxcel-lab/product-skills/LICENSE).
+- [ux-inputs-and-forms](skills/05-ui-ux/ux-inputs-and-forms/SKILL.md) — [pinned source](https://github.com/uxcel-lab/product-skills/tree/5007cd0241ccaa51ae2e4681f9618912dc10e239/ux/components/inputs-and-forms), [author license](sources/uxcel-lab/product-skills/LICENSE).
+- [ux-error-recovery](skills/05-ui-ux/ux-error-recovery/SKILL.md) — [pinned source](https://github.com/uxcel-lab/product-skills/tree/5007cd0241ccaa51ae2e4681f9618912dc10e239/ux/flows/error-recovery), [author license](sources/uxcel-lab/product-skills/LICENSE).
+- [ux-heuristics-audit](skills/05-ui-ux/ux-heuristics-audit/SKILL.md) — [pinned source](https://github.com/uxcel-lab/product-skills/tree/5007cd0241ccaa51ae2e4681f9618912dc10e239/ux/audits/heuristics), [author license](sources/uxcel-lab/product-skills/LICENSE).
+- [login-flow](skills/05-ui-ux/login-flow/SKILL.md) — [pinned source](https://github.com/nexu-io/open-design/tree/aab2390249f4ec90277dee0da01fb5d39ab9d695/skills/login-flow), [author license](sources/nexu-io/open-design/LICENSE).
