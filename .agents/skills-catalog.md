@@ -288,3 +288,7 @@ Some skills require separate tools, plugins or MCP servers.
 - [subagent-driven-development](skills/22-agent-workflows/subagent-driven-development/SKILL.md)
 - [using-superpowers](skills/22-agent-workflows/using-superpowers/SKILL.md)
 - [writing-skills](skills/22-agent-workflows/writing-skills/SKILL.md)
+
+## Portal-specific additions (not VSPH Leads baseline)
+
+- [better-microcopy](skills/21-product/better-microcopy/SKILL.md) — [pinned source](https://github.com/rileycx/better-microcopy/tree/f9b2acd00367720aee73ebc77cc2619f1fd75f0e), [author license](sources/rileycx/better-microcopy/LICENSE).

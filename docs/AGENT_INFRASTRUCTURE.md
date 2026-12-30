@@ -9,3 +9,7 @@ Retained vendor notices/licenses are preserved. A targeted review of included LI
 Start with [catalog](../.agents/skills-catalog.md), [installation report](../.agents/installation-report.json), [AGENTS](../AGENTS.md) and [START](../START.md). Read task-relevant exact entrypoints/references.
 
 Check source/destination/scope/path/content/mode counts, unexpected secret-bearing filenames, catalog and skill routes. Never execute vendored code because it exists; keep nested instructions scoped and exclude library from runtime bundles/test scans. Local [tracker](tickets/README.md) and [parallel rules](tickets/PARALLEL.md) govern workflow.
+
+## Portal-specific addition
+
+The [Better Microcopy](../.agents/skills/21-product/better-microcopy/SKILL.md) skill is imported separately from [rileycx/better-microcopy at f9b2acd00367720aee73ebc77cc2619f1fd75f0e](https://github.com/rileycx/better-microcopy/tree/f9b2acd00367720aee73ebc77cc2619f1fd75f0e). Exact upstream SKILL.md and author LICENSE are retained; the [author license](../.agents/sources/rileycx/better-microcopy/LICENSE) permits use, copy, modification and distribution for any purpose with or without fee. An _upstream.json records provenance; installation-report.json records this separate portal addition. No installer or hook executed. The Leads baseline remains 218 entrypoints; portal total is 219.

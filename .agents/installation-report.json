@@ -1745,5 +1745,16 @@
       "status": "installed"
     }
   ],
-  "warnings_and_failures": []
+  "warnings_and_failures": [],
+  "portal_additions": [
+    {
+      "repository": "rileycx/better-microcopy",
+      "category": "21-product",
+      "skill": "better-microcopy",
+      "source_path": "skills/better-microcopy",
+      "commit": "f9b2acd00367720aee73ebc77cc2619f1fd75f0e",
+      "status": "installed",
+      "license_path": ".agents/sources/rileycx/better-microcopy/LICENSE"
+    }
+  ]
 }

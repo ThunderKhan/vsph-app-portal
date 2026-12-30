@@ -1,1 +1,35 @@
-# VSPH APP PORTAL
+# VSPH App Portal
+
+A VSPH-branded application portal sign-in UI, based on the original VSPH Leads design system and brand artwork.
+
+## Run locally
+
+```powershell
+cd frontend
+npm ci
+npm run dev
+```
+
+Open the local address printed by Vite (normally http://localhost:5173).
+
+```powershell
+npm run typecheck
+npm run build
+npm run preview
+```
+
+The styling uses the original brand tokens and local VSPH SVG wordmark and mark (favicon). No remote fonts or third-party scripts are used.
+
+## Current boundary
+
+This branch is **a sign-in design preview, not an authentication implementation**. The email/password fields illustrate the interaction; the form never submits, reads or persists values, never creates a session, and clears both fields after local feedback. No Google OAuth, account registration, SSO or production app redirects are simulated. Do not enter real credentials. Actual identity and app access must be integrated separately and verified server-side before deployment.
+
+## Browser acceptance
+
+After building, install Python Playwright and Chromium once (`python -m pip install playwright`, `python -m playwright install chromium`), then run:
+
+```powershell
+python tests/portal_browser.py
+```
+
+The test serves only the local built files, checks desktop/mobile layout, logo and favicon, 3:1 field-boundary contrast, keyboard focus, compensated squircle corners and circular fallback, enabled pointer hover/press and reduced motion, native form validation and password visibility. It also confirms there is no network submission, browser session or storage activity.
