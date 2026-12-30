@@ -183,6 +183,15 @@ def main():
         assert nav.locator("#dashboard-admin-links a").all_text_contents() == ["Organizations", "Applications", "Users"]
         assert nav.get_by_role("link", name="Users", exact=True).get_attribute("aria-current") == "page"
         assert not page.locator(".admin-tabs").count()
+        def avatar_src(container):
+            avatar = container.locator("img.account-avatar")
+            avatar.wait_for()
+            assert avatar.get_attribute("aria-hidden") == "true" and avatar.get_attribute("alt") == ""
+            src = avatar.get_attribute("src")
+            assert src and src.startswith("data:image/svg+xml")
+            return src
+        owner_avatar = avatar_src(page.locator(".dashboard-avatar-mark"))
+        assert avatar_src(page.get_by_role("row", name=OWNER, exact=False)) == owner_avatar
         nav.get_by_role("link", name="Organizations", exact=True).click()
         page.wait_for_url(ORIGIN + "/admin")
         page.get_by_role("heading", name="Organizations", exact=True).wait_for()
@@ -194,10 +203,15 @@ def main():
         modal.wait_for(state="hidden")
         page.get_by_role("row", name=ORG, exact=False).wait_for()
         saved = next(item for item in snapshot(context)["organizations"] if item["key"] == "compose-smoke-org")
+        org_mark = page.get_by_role("row", name=ORG, exact=False).locator("svg.admin-organization-mark")
+        assert org_mark.get_attribute("data-mark-variant") == str((saved["id"] - 1) % 4)
+        assert org_mark.get_attribute("aria-hidden") == "true"
+        org_mark_signature = org_mark.inner_html()
         # Real per-user access route: organization availability and separate
         # membership, explicit scoped/direct grants, revoke and reload.
         page.get_by_role("button", name="Manage " + ORG, exact=True).click()
         organization = page.get_by_role("region", name=ORG + " organization resources")
+        assert organization.locator(".admin-detail-heading svg.admin-organization-mark").inner_html() == org_mark_signature
         organization.get_by_label("Make an app available").select_option("lms")
         organization.get_by_role("button", name="Add app", exact=True).click()
         page.get_by_text("App made available. No access granted yet.", exact=True).wait_for()
@@ -219,16 +233,21 @@ def main():
         page.get_by_role("dialog", name="User created").get_by_role("button", name="Done", exact=True).click()
         page.locator("#temporary-password").wait_for(state="detached")
         user = next(item for item in snapshot(context)["users"] if item["email"] == user_email)
+        reader_avatar = avatar_src(page.get_by_role("row", name=user_email, exact=False))
+        assert reader_avatar != owner_avatar
         details_path = "/admin/users/" + str(user["id"])
         page.get_by_role("button", name="Manage access for " + user_email, exact=True).click()
         page.wait_for_url(ORIGIN + details_path)
         page.get_by_role("heading", name="User access", exact=True).wait_for()
         access = page.get_by_role("region", name="Account access")
         access.wait_for()
+        assert avatar_src(access.locator(".admin-detail-heading")) == reader_avatar
         assert nav.get_by_role("link", name="Users", exact=True).get_attribute("aria-current") == "location"
         access.get_by_label("Organization", exact=True).select_option(str(saved["id"]))
         access.get_by_role("button", name="Add membership", exact=True).click()
         page.get_by_text("Membership added. No app access granted yet.", exact=True).wait_for()
+        assert access.locator(".admin-association-list svg.admin-organization-mark").inner_html() == org_mark_signature
+        print("PASS local stable shared avatars and decorative organization identity across rows, details and memberships", flush=True)
         access.get_by_label("Organization and app", exact=True).select_option(str(saved["id"]) + ":lms")
         access.get_by_role("button", name="Grant app access", exact=True).click()
         page.get_by_text("Organization app access granted.", exact=True).wait_for()

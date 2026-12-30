@@ -58,6 +58,18 @@ with tempfile.TemporaryDirectory() as tmp:
                         assert not page.evaluate('s=>[...document.querySelectorAll("input")].some(e=>e.value===s)||document.documentElement.outerHTML.includes(s)||location.href.includes(s)||JSON.stringify(localStorage).includes(s)||JSON.stringify(sessionStorage).includes(s)',value)
                 def shot(page,name):
                     secret_absent(page);page.screenshot(path=str(shots/name),full_page=True,animations='disabled')
+                def avatar_src(container):
+                    avatar=container.locator('img.account-avatar')
+                    avatar.wait_for()
+                    assert avatar.get_attribute('alt')=='' and avatar.get_attribute('aria-hidden')=='true'
+                    src=avatar.get_attribute('src')
+                    assert src and src.startswith('data:image/svg+xml')
+                    return src
+                def mark_signature(container):
+                    mark=container.locator('svg.admin-organization-mark')
+                    mark.wait_for()
+                    assert mark.get_attribute('aria-hidden')=='true' and mark.get_attribute('focusable')=='false'
+                    return mark.get_attribute('data-mark-variant'),mark.inner_html()
                 open_page('/admin','Organizations')
                 nav=q.get_by_role('navigation',name='Main navigation')
                 disclosure=nav.get_by_role('button',name='Administration',exact=True)
@@ -70,6 +82,8 @@ with tempfile.TemporaryDirectory() as tmp:
                 d.get_by_label('Organization key').fill('synthetic-team');d.get_by_label('Organization name').fill('Synthetic Learning Team')
                 submit(d,'Add organization');d.wait_for(state='hidden');q.get_by_role('row',name=re.compile('Synthetic Learning Team')).wait_for()
                 org=next(x for x in snap()['organizations'] if x['key']=='synthetic-team')
+                org_mark=mark_signature(q.get_by_role('row',name=re.compile('Synthetic Learning Team')))
+                assert org_mark[0]==str((org['id']-1)%4)
                 shot(q,'organizations.png');print('PASS organization',flush=True)
                 open_page('/admin/applications','Applications')
                 q.get_by_role('button',name='Add app',exact=True).click();d=dialog()
@@ -82,6 +96,9 @@ with tempfile.TemporaryDirectory() as tmp:
                 shot(q,'applications.png');print('PASS app validation + disabled/enable',flush=True)
                 q.get_by_role('link',name='For you',exact=True).click();q.get_by_role('region',name='Your apps').get_by_role('button',name='Open Synthetic Reporting').wait_for();print('PASS immediate catalog refresh',flush=True)
                 open_page('/admin/users','Users')
+                actor=avatar_src(q.locator('.dashboard-avatar-mark'))
+                assert avatar_src(q.get_by_role('row',name=re.compile('Portal Owner')))==actor
+                assert len({avatar_src(row) for row in q.locator('.admin-table-wrap tbody tr').all()})==4
                 q.get_by_role('button',name='Create user',exact=True).click();d=dialog()
                 email='synthetic-reader@example.invalid';d.get_by_label('Email',exact=True).fill(email);d.get_by_label('Display name',exact=True).fill('Synthetic Reader')
                 submit(d,'Create user');q.get_by_role('dialog',name='User created').wait_for();d=dialog()
@@ -89,17 +106,24 @@ with tempfile.TemporaryDirectory() as tmp:
                 temp=field.input_value();assert len(temp)>=15;secret_values.append(temp);d.get_by_role('button',name='Done').click();d.wait_for(state='hidden')
                 q.get_by_role('row',name=re.compile('Synthetic Reader')).get_by_text('Password change required').wait_for()
                 usr=next(x for x in snap()['users'] if x['email']==email);shot(q,'users.png');print('PASS create pending user + ephemeral secret',flush=True)
+                reader_avatar=avatar_src(q.get_by_role('row',name=re.compile('Synthetic Reader')))
+                assert reader_avatar!=actor
                 open_page('/admin','Organizations')
                 q.get_by_role('button',name='Manage Synthetic Learning Team').click()
                 details=q.get_by_role('region',name='Synthetic Learning Team organization resources')
+                assert mark_signature(details.locator('.admin-detail-heading'))==org_mark
                 details.get_by_label('Add a member').select_option(str(usr['id']))
                 details.get_by_role('button',name='Add member',exact=True).click();q.get_by_text('Member added.',exact=True).wait_for()
+                assert avatar_src(details.locator('.admin-account-identity'))==reader_avatar
                 details.get_by_label('Make an app available').select_option('synthetic-reports')
                 details.get_by_role('button',name='Add app',exact=True).click();q.get_by_text('App made available. No access granted yet.',exact=True).wait_for()
                 open_page('/admin/users','Users')
                 q.get_by_role('button',name='Manage access for '+email,exact=True).click()
                 q.wait_for_url(origin+'/admin/users/'+str(usr['id']))
                 q.get_by_role('region',name='Account access').wait_for()
+                assert avatar_src(q.locator('.admin-detail-heading .admin-account-identity'))==reader_avatar
+                assert mark_signature(q.locator('.admin-association-list .admin-organization-identity'))==org_mark
+                print('PASS stable shared decorative identity marks across table, detail, roster and membership',flush=True)
                 q.get_by_text('No organization-scoped app grants.',exact=True).wait_for()
                 q.get_by_label('Organization and app').select_option(str(org['id'])+':synthetic-reports')
                 q.get_by_role('button',name='Grant app access',exact=True).click();q.get_by_text('Organization app access granted.',exact=True).wait_for()

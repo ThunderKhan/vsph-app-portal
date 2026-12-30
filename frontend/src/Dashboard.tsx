@@ -1,4 +1,4 @@
-import { Component, lazy, Suspense, useCallback, useEffect, useId, useRef, useState, type FormEvent, type KeyboardEvent, type MouseEvent, type ReactNode, type RefObject } from 'react'
+import { useCallback, useEffect, useId, useRef, useState, type FormEvent, type KeyboardEvent, type MouseEvent, type ReactNode, type RefObject } from 'react'
 import { getApps, getFrequentApps, getSession, isExpired, launchApp, PortalActorMismatchError, PortalApiError, signOut } from './portal-api'
 import type { AuthenticatedSession, FrequentApp, PortalApp, PortalSession } from './portal-api'
 import { adminSectionRoute, isAdminRoute, type DashboardRoute } from './portal-routes'
@@ -16,20 +16,7 @@ import { XIcon } from '@phosphor-icons/react/X'
 import { GearSixIcon } from '@phosphor-icons/react/GearSix'
 import { ShieldCheckIcon } from '@phosphor-icons/react/ShieldCheck'
 import Administration from './Administration'
-
-// Keep the substantial avatar definition off the public login bundle.
-const GeneratedAccountAvatar = lazy(() => import('./AccountAvatar'))
-function AvatarFallback() {
-  return <span className="account-avatar account-avatar-loading" aria-hidden="true"><Icon name="user" /></span>
-}
-class AvatarBoundary extends Component<{ children: ReactNode }, { failed: boolean }> {
-  state = { failed: false }
-  static getDerivedStateFromError() { return { failed: true } }
-  render() { return this.state.failed ? <AvatarFallback /> : this.props.children }
-}
-function AccountAvatar({ userId }: { userId: number }) {
-  return <AvatarBoundary key={userId}><Suspense fallback={<AvatarFallback />}><GeneratedAccountAvatar userId={userId} /></Suspense></AvatarBoundary>
-}
+import AccountAvatar from './SharedAccountAvatar'
 
 // Official local Phosphor 2.1.10 (MIT). Direct imports keep the rest of
 // its icon catalogue out of the bundle. All icons inherit the existing
