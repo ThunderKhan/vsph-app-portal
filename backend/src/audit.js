@@ -6,6 +6,7 @@ const types=["user","organization","application","membership","organization_appl
 const actions=new Set(types.flatMap(type=>type==="sso_client"?["sso_client.updated"]:["user","organization","application","sso_binding"].includes(type)
   ?[`${type}.created`,`${type}.updated`]:[`${type}.added`,`${type}.removed`]));
 const operationActions=new Map([
+  ...[["users","user"],["organizations","organization"],["apps","application"]].map(([resource,type])=>["POST /portal-api/manage/undo-status/"+resource,[type+".updated"]]),
   ["POST /portal-api/manage/users",["user.created"]],["PATCH /portal-api/manage/users/:id",["user.updated"]],
   ["POST /portal-api/manage/organizations",["organization.created"]],["PATCH /portal-api/manage/organizations/:id",["organization.updated"]],
   ["POST /portal-api/manage/apps",["application.created"]],["PATCH /portal-api/manage/apps/:appKey",["application.updated"]],
@@ -141,6 +142,7 @@ export async function appendAudit(tx,actor,operation,status,events,outcome="succ
   const start=lastId-records.length+1,occurredAt=new Date();
   const result=await tx.auditEvent.createMany({data:records.map((row,index)=>({...row,id:start+index,occurredAt}))});
   if(result.count!==records.length)throw new Error("Incomplete audit append");
+  return {start,lastId};
 }
 
 const integerParam=(value,min,max)=>typeof value==="string"&&/^(0|[1-9][0-9]{0,9})$/.test(value)&&

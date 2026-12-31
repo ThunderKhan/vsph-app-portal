@@ -45,11 +45,11 @@ const reasons={
 export const auditReasonLabel=(reason:string|null)=>reason&&Object.hasOwn(reasons,reason)?reasons[reason as keyof typeof reasons]:null
 const httpOperations:Record<AuditAction,string[]> = {
   'user.created':['POST /portal-api/manage/users'],
-  'user.updated':['PATCH /portal-api/manage/users/:id','PATCH /portal-api/manage/bulk-status/users'],
+  'user.updated':['PATCH /portal-api/manage/users/:id','PATCH /portal-api/manage/bulk-status/users','POST /portal-api/manage/undo-status/users'],
   'organization.created':['POST /portal-api/manage/organizations'],
-  'organization.updated':['PATCH /portal-api/manage/organizations/:id','PATCH /portal-api/manage/bulk-status/organizations'],
+  'organization.updated':['PATCH /portal-api/manage/organizations/:id','PATCH /portal-api/manage/bulk-status/organizations','POST /portal-api/manage/undo-status/organizations'],
   'application.created':['POST /portal-api/manage/apps'],
-  'application.updated':['PATCH /portal-api/manage/apps/:appKey','PATCH /portal-api/manage/bulk-status/apps'],
+  'application.updated':['PATCH /portal-api/manage/apps/:appKey','PATCH /portal-api/manage/bulk-status/apps','POST /portal-api/manage/undo-status/apps'],
   'membership.added':['PUT /portal-api/manage/organizations/:orgId/members/:userId'],
   'membership.removed':['DELETE /portal-api/manage/organizations/:orgId/members/:userId'],
   'organization_application.added':['PUT /portal-api/manage/organizations/:orgId/apps/:appKey'],

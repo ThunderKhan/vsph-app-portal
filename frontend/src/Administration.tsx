@@ -14,7 +14,7 @@ import AdminEmptyIllustration from './AdminEmptyIllustration'
 import AdminRecordExport from './AdminRecordExport'
 import AdminBulkStatus, {buildBulkSelection,bulkConfirmation,bulkResultMessage} from './AdminBulkStatus'
 import AdminFilterToolbar, {buildAdminFilterModel,matchingKeys,emptyFilterView,type AdminFilterModel,type AdminFilterView} from './AdminFilters'
-import { getManagement, managementError, performManagement, type EntityDates, type ManagedApp, type ManagedUser, type ManagementAction, type ManagementResult, type ManagementSnapshot, type Organization } from './admin-api'
+import { getManagement, managementError, performManagement, type StatusUndo,type EntityDates, type ManagedApp, type ManagedUser, type ManagementAction, type ManagementResult, type ManagementSnapshot, type Organization } from './admin-api'
 import { getSession, isDynamicAppKey, isLaunchDestination, isRegistryKey, PortalActorMismatchError, PortalApiError, type AuthenticatedSession, type PortalRole, type PortalSession } from './portal-api'
 import { adminAppKey, adminApplicationRoute, adminOrganizationId, adminOrganizationRoute, adminSectionRoute, adminUserId, adminUserRoute, type AdminRoute } from './portal-routes'
 const roleNames: Record<PortalRole,string> = {superadmin:'Super admin',admin:'Admin',user:'User'}
@@ -395,10 +395,17 @@ function UserAccess({data,user,disabled,run,confirm,currentId,cancel,emailEnable
 export default function Administration({session,route,navigate,refreshSession,reloadCatalog}: {session:AuthenticatedSession;route:AdminRoute;navigate:(route:AdminRoute)=>void;refreshSession:()=>void;reloadCatalog:()=>void}) {
   const [state,setState]=useState<{kind:'loading'}|{kind:'error'}|{kind:'ready';data:ManagementSnapshot;route:AdminRoute;session:AuthenticatedSession}>({kind:'loading'})
   const [revision,setRevision]=useState(0), [busy,setBusy]=useState(false),[error,setError]=useState<string|null>(null),[notice,setNotice]=useState<string|null>(null)
+  const [undo,setUndo]=useState<StatusUndo|null>(null)
+  const [undoExpired,setUndoExpired]=useState(false)
+  useEffect(()=>{
+    if(!undo)return
+    const timer=window.setTimeout(()=>{setUndo(null);setUndoExpired(true)},Math.max(0,undo.expires-Date.now()))
+    return ()=>window.clearTimeout(timer)
+  },[undo])
   const [dialog,setDialog]=useState<DialogState|null>(null)
   const lock=useRef(false), routeEpoch=useRef(0), focusUpdatedAccount=useRef<AdminRoute|null>(null),bulkScopeRef=useRef('')
-  useLayoutEffect(()=>{routeEpoch.current++;setDialog(null);setError(null);setNotice(null);setState({kind:'loading'});return()=>{routeEpoch.current++}},[route])
-  useEffect(()=>{const hide=()=>{routeEpoch.current++;setDialog(null)};const visibility=()=>{if(document.visibilityState==="hidden")hide()};document.addEventListener("visibilitychange",visibility);window.addEventListener("pagehide",hide);return()=>{document.removeEventListener("visibilitychange",visibility);window.removeEventListener("pagehide",hide)}},[])
+  useLayoutEffect(()=>{routeEpoch.current++;setUndo(null);setUndoExpired(false);setDialog(null);setError(null);setNotice(null);setState({kind:'loading'});return()=>{routeEpoch.current++}},[route,session.user.id,session.csrf_token])
+  useEffect(()=>{const hide=()=>{routeEpoch.current++;setUndo(null);setUndoExpired(false);setDialog(null)};const visibility=()=>{if(document.visibilityState==="hidden")hide()};document.addEventListener("visibilitychange",visibility);window.addEventListener("pagehide",hide);return()=>{document.removeEventListener("visibilitychange",visibility);window.removeEventListener("pagehide",hide)}},[])
   const reload=useCallback(()=>{setState({kind:'loading'});setRevision(x=>x+1)},[])
   useEffect(()=>{
     const controller=new AbortController()
@@ -420,12 +427,12 @@ export default function Administration({session,route,navigate,refreshSession,re
     return()=>controller.abort()
   },[session,route,revision,refreshSession])
   const close=useCallback(()=>{if(!lock.current){setDialog(null);setError(null)}},[])
-  function open(modal:Modal){if(!lock.current){setError(null);setNotice(null);setDialog({route,modal})}}
+  function open(modal:Modal){if(!lock.current){setError(null);setUndo(null);setUndoExpired(false);setNotice(null);setDialog({route,modal})}}
   const confirm:ConfirmAction=confirmation=>open({kind:'confirm',...confirmation})
   async function run(action:ManagementAction,success:string,closeOnDone=false,expectedBulkScope?:string){
     if(lock.current)return
     if(action.kind==='bulkStatus'&&expectedBulkScope!==bulkScopeRef.current){setDialog(null);setError('The selection changed. Select the records again.');return}
-    const epoch=routeEpoch.current;lock.current=true;setBusy(true);setError(null);setNotice(null)
+    const epoch=routeEpoch.current;lock.current=true;setBusy(true);setUndo(null);setUndoExpired(false);setError(null);setNotice(null)
     try{
       const current=await getSession()
       if(!sameLease(session,current)){refreshSession();return}
@@ -441,12 +448,14 @@ export default function Administration({session,route,navigate,refreshSession,re
       else if(result.kind==='invitedUser'){setDialog({route,modal:{kind:'invitationResult',user:result.user,status:result.invitationStatus}})}
       else if(closeOnDone)setDialog(null)
       if((action.kind==='updateUser'&&adminUserId(route)===action.id)||(action.kind==='updateOrganization'&&adminOrganizationId(route)===action.id)||(action.kind==='updateApp'&&adminAppKey(route)===action.key))focusUpdatedAccount.current=route
+      setUndo(result.undo??null)
       setNotice(result.kind==='bulkStatus'&&action.kind==='bulkStatus'?bulkResultMessage(action,result.changed_count,result.unchanged_count):result.kind==='invitation'?(result.invitationStatus==='accepted'?'Invitation submitted.':'Could not confirm the invitation request. You can resend it.'):result.kind==='invitedUser'?'User created.':success);reload()
     }catch(err){
       if(err instanceof PortalApiError&&(err.status===401||err.status===403)||err instanceof PortalActorMismatchError)refreshSession()
       else if(routeEpoch.current===epoch){
         const denied=err instanceof PortalApiError&&[400,404,409].includes(err.status)
-        setError(action.kind==='bulkStatus'?(denied?'No records changed. '+managementError(err):'Could not confirm the bulk update. Refresh the list before trying again.'):managementError(err))
+        if(action.kind==='undoStatus')reload()
+        setError(action.kind==='undoStatus'?(err instanceof PortalApiError&&err.status===409?'Undo is no longer available. Check the current status.':managementError(err)):action.kind==='bulkStatus'?(denied?'No records changed. '+managementError(err):'Could not confirm the bulk update. Refresh the list before trying again.'):managementError(err))
       }
     }finally{lock.current=false;setBusy(false)}
   }
@@ -498,7 +507,10 @@ export default function Administration({session,route,navigate,refreshSession,re
       :route==='/admin/users'?<PageHeader title="Users" action={ready?.users.length===0?undefined:()=>open({kind:'user'})} actionLabel="Create user" disabled={busy||!ready} exportControl={exportControl}/>
       :<PageHeader title={selectedOrgId!==null?"Edit organization":selectedAppKey!==null?"Edit app":"Edit user"} disabled={busy||!ready}/>}
 
-    {notice&&<p className="admin-notice" role="status">{notice}</p>}
+    {notice&&<div className={undo?'admin-notice admin-undo-toast':'admin-notice'}>
+      <span role="status">{notice}{undoExpired?' Undo expired.':''}</span>
+      {undo&&<button type="button" className="admin-secondary" disabled={busy} onClick={()=>void run({kind:'undoStatus',undo},undo.target==='users'?'Previous account status restored. Revoked sessions stay signed out.':'Previous status restored.')}>Undo</button>}
+    </div>}
     {error&&!visibleDialog&&<p className="admin-error admin-notice" role="alert">{error}</p>}
     {!ready&&state.kind!=='error'&&<p className="admin-loading" role="status">Loading administration…</p>}
     {state.kind==='error'&&<div className="admin-empty" role="alert"><p>Couldn’t load administration.</p><button className="admin-secondary" type="button" onClick={reload}>Try again</button></div>}

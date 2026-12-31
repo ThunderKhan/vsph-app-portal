@@ -13,7 +13,9 @@ export type BulkStatusAction =
   | {kind:'bulkStatus';target:'organizations';ids:number[];enabled:boolean}
   | {kind:'bulkStatus';target:'apps';keys:string[];enabled:boolean}
   | {kind:'bulkStatus';target:'users';ids:number[];active:boolean}
+export type StatusUndo = {target:BulkStatusAction['target'];token:string;expires:number}
 export type ManagementAction =
+  | {kind:'undoStatus';undo:StatusUndo}
   | BulkStatusAction
   | { kind: 'createUser'; data: { email: string; display_name: string; role: PortalRole;send_invitation?:boolean } }
   | {kind:'resendInvitation';id:number}
@@ -26,7 +28,7 @@ export type ManagementAction =
   | { kind: 'organizationApp'; orgId: number; appKey: string; add: boolean }
   | { kind: 'directGrant'; userId: number; appKey: string; add: boolean }
   | { kind: 'organizationGrant'; orgId: number; userId: number; appKey: string; add: boolean }
-export type ManagementResult = {kind:'bulkStatus';selected_count:number;changed_count:number;unchanged_count:number} | { kind: 'done' } | { kind: 'createdUser'; user: ManagedUser; temporaryPassword: string } | {kind:'invitedUser';user:ManagedUser;invitationStatus:'accepted'|'failed'} | {kind:'invitation';invitationStatus:'accepted'|'failed'}
+export type ManagementResult = ( {kind:'bulkStatus';selected_count:number;changed_count:number;unchanged_count:number} | { kind: 'done' } | { kind: 'createdUser'; user: ManagedUser; temporaryPassword: string } | {kind:'invitedUser';user:ManagedUser;invitationStatus:'accepted'|'failed'} | {kind:'invitation';invitationStatus:'accepted'|'failed'} ) & {undo?:StatusUndo}
 
 function record(value: unknown): Record<string, unknown> {
   if (typeof value !== 'object' || value === null || Array.isArray(value)) throw new Error('Invalid management response')
@@ -102,6 +104,7 @@ export async function performManagement(action: ManagementAction, token: string,
   let path: string, method: 'POST' | 'PATCH' | 'PUT' | 'DELETE', data: object | undefined
   const appKey = (value: string) => encodeURIComponent(key(value))
   switch(action.kind) {
+    case 'undoStatus': path='/undo-status/'+action.undo.target;method='POST';data={token:action.undo.token};break
     case 'bulkStatus': {
       const records=action.target==='apps'?action.keys.map(key):action.ids.map(id)
       if(records.length<1||records.length>100||new Set<string|number>(records).size!==records.length||records.some(x=>typeof x==='number'&&x>2147483647))throw new Error('Invalid bulk selection')
@@ -121,7 +124,26 @@ export async function performManagement(action: ManagementAction, token: string,
     case 'directGrant': path=`/users/${id(action.userId)}/grants/${appKey(action.appKey)}`;method=action.add?'PUT':'DELETE';break
     case 'organizationGrant': path=`/organizations/${id(action.orgId)}/members/${id(action.userId)}/apps/${appKey(action.appKey)}`;method=action.add?'PUT':'DELETE';break
   }
-  const response = await request('/portal-api/manage'+path,{method,headers:{'X-CSRFToken':token,...(data?{'Content-Type':'application/json'}:{})},...(data?{body:JSON.stringify(data)}:{})})
+  const target=action.kind==='bulkStatus'?action.target:
+    action.kind==='updateUser'&&action.data.active!==undefined?'users':
+    action.kind==='updateApp'&&action.data.enabled!==undefined?'apps':
+    action.kind==='updateOrganization'&&action.data.enabled!==undefined?'organizations':null
+  const response = await request('/portal-api/manage'+path,{method,headers:{'X-CSRFToken':token,...(target?{Prefer:'return=status-undo'}:{}),...(data?{'Content-Type':'application/json'}:{})},...(data?{body:JSON.stringify(data)}:{})})
+  function receipt(result:Record<string,unknown>):{undo?:StatusUndo}{
+    if(!target||result.undo===undefined)return {}
+    if(id(result.user_id)!==expectedUserId)throw new PortalActorMismatchError()
+    const u=record(result.undo),token=str(u.token,256),expiry=Date.parse(str(u.expires_at,32))
+    if(!Number.isFinite(expiry))throw new Error('Invalid undo expiry')
+    const serverTime=Date.parse(response.headers.get('Date')??'')
+    const remaining=Number.isFinite(serverTime)?Math.min(60_000,Math.max(0,expiry-serverTime)):60_000
+    return {undo:{token,target,expires:Date.now()+remaining}}
+  }
+  if(action.kind==='undoStatus'){
+    const result=record(await response.json())
+    if(id(result.user_id)!==expectedUserId)throw new PortalActorMismatchError()
+    if(response.status!==200||result.unchanged_count!==0||id(result.changed_count)!==result.selected_count)throw new Error('Unconfirmed undo')
+    return {kind:'done'}
+  }
   if(action.kind==='bulkStatus'){
     if(response.status!==200)throw new Error('Unconfirmed bulk update')
     const result=record(await response.json()), selected=action.target==='apps'?action.keys.length:action.ids.length
@@ -129,7 +151,7 @@ export async function performManagement(action: ManagementAction, token: string,
     const count=(value:unknown)=>{if(typeof value!=='number'||!Number.isInteger(value)||value<0||value>selected)throw new Error('Unconfirmed bulk update');return value}
     const selected_count=count(result.selected_count),changed_count=count(result.changed_count),unchanged_count=count(result.unchanged_count)
     if(selected_count!==selected||changed_count+unchanged_count!==selected)throw new Error('Unconfirmed bulk update')
-    return {kind:'bulkStatus',selected_count,changed_count,unchanged_count}
+    return {kind:'bulkStatus',selected_count,changed_count,unchanged_count,...receipt(result)}
   }
   if (action.kind==='createUser') {
     if (response.status!==201) throw new Error('Unconfirmed user creation')
@@ -152,7 +174,7 @@ export async function performManagement(action: ManagementAction, token: string,
     return {kind:'invitation',invitationStatus:result.invitation_status}
   }
   if ((method==='POST'&&response.status!==201)||(method==='PATCH'&&response.status!==200)||((method==='PUT'||method==='DELETE')&&response.status!==204)) throw new Error('Unconfirmed management action')
-  return {kind:'done'}
+  return {kind:'done',...(target?receipt(record(await response.json())):{})}
 }
 
 export function managementError(error: unknown): string {

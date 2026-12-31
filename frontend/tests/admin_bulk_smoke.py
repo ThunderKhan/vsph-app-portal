@@ -79,6 +79,17 @@ def admin_bulk_smoke(context, page, origin, owner_id, user_email):
         after = snapshot()
         assert not next(row for row in after[collection] if row[identifier] == target[identifier])[flag]
         assert all(row[flag] == next(prior[flag] for prior in old[collection] if prior[identifier] == row[identifier]) for row in after[collection] if row[identifier] != target[identifier])
+        undo = page.get_by_role("button", name="Undo", exact=True)
+        undo.wait_for()
+        if shots and resource == "organizations":
+            page.screenshot(path=str(shots / "undo-status-confirmation.png"), animations="disabled")
+        undo.focus()
+        page.keyboard.press("Enter")
+        page.get_by_text("Previous account status restored. Revoked sessions stay signed out." if resource == "users" else "Previous status restored.",exact=True).wait_for()
+        assert next(row for row in snapshot()[collection] if row[identifier] == target[identifier])[flag]
+        assert undo.count() == 0
+        check.check()
+        bulk("Disable", singular, region)
         check.check()
         bulk("Enable", singular, region)
         after = snapshot()

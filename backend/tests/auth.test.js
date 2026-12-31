@@ -1695,3 +1695,62 @@ test("SSO entitlement epochs permanently retire issued code/token across revoke/
   const fresh=new Browser();await fresh.signIn();
   assert.deepEqual((await opened(fresh,"crm")).data,{url:"/crm/v2/login"});
 });
+
+const preferUndo={Prefer:"return=status-undo"};
+const undoStatus=(browser,type,token,opts={})=>browser.request(manage+"/undo-status/"+type,{method:"POST",body:{token},...opts});
+test("Undo is lease-bound, one-use, atomic, and limited to changed statuses",async()=>{
+  const actor=await ownerBrowser(),otherLease=await ownerBrowser(),member=new Browser();
+  await member.signIn();
+  const a=await addOrganization(actor,"undo-a"),b=await addOrganization(actor,"undo-b");
+  await mutate(actor,"/organizations/"+b.id,"PATCH",{enabled:false});
+  const changed=await bulk(actor,"organizations",{ids:[a.id,b.id],enabled:false},{headers:preferUndo});
+  assert.equal(changed.status,200);assert.equal(changed.data.changed_count,1);
+  const {token,expires_at}=changed.data.undo;
+  assert.ok(Date.parse(expires_at)>Date.now());
+  assert.equal((await undoStatus(otherLease,"organizations",token)).status,409);
+  assert.equal((await undoStatus(member,"organizations",token)).status,403);
+  assert.equal((await undoStatus(actor,"apps",token)).status,409);
+  assert.equal((await undoStatus(actor,"organizations",token,{csrf:null})).status,403);
+  assert.equal((await undoStatus(actor,"organizations",token+"x")).status,409);
+  const results=await Promise.all([undoStatus(actor,"organizations",token),undoStatus(actor,"organizations",token)]);
+  assert.equal(results.filter(x=>x.status===200).length,1);
+  assert.equal((await undoStatus(actor,"organizations",token)).status,409);
+  assert.equal((await db.organization.findUnique({where:{id:a.id}})).enabled,true);
+  assert.equal((await db.organization.findUnique({where:{id:b.id}})).enabled,false);
+  const log=await auditRead(actor,"?limit=100");
+  assert.equal(log.events.filter(e=>e.operation.endsWith("/undo-status/organizations")&&e.outcome==="success").length,1);
+  assert.ok(!JSON.stringify(log).includes(token));
+});
+test("Editing then reverting a target invalidates a bulk Undo without partly restoring its peers",async()=>{
+  const owner=await ownerBrowser();
+  const result=await bulk(owner,"apps",{keys:["crm","lms"],enabled:false},{headers:preferUndo});
+  assert.equal(result.status,200);
+  for(const enabled of [true,false])await mutate(owner,"/apps/crm","PATCH",{enabled});
+  assert.equal((await undoStatus(owner,"apps",result.data.undo.token)).status,409);
+  assert.equal(await db.application.count({where:{enabled:true}}),0);
+  const unchanged=await bulk(owner,"apps",{keys:["crm","lms"],enabled:false},{headers:preferUndo});
+  assert.equal(unchanged.data.undo,undefined);
+});
+test("Single account status Undo allows fresh login, never revives old sessions or reverses role changes",async()=>{
+  const owner=await ownerBrowser(),member=new Browser();
+  await member.signIn();
+  const edit=(body)=>owner.request(manage+"/users/"+users.user.id,{method:"PATCH",body,headers:preferUndo});
+  const changed=await edit({active:false});
+  assert.ok(changed.data.undo);
+  assert.equal((await undoStatus(owner,"users",changed.data.undo.token)).status,200);
+  assert.equal((await member.request(state)).data.authenticated,false);
+  assert.equal((await member.signIn()).status,200);
+  const mixed=await edit({active:false,role:"admin"});
+  assert.equal(mixed.data.undo,undefined);
+});
+test("Expired Undo does not write and a demoted actor cannot restore access",async(t)=>{
+  const owner=await ownerBrowser();
+  const result=await bulk(owner,"apps",{keys:["crm"],enabled:false},{headers:preferUndo});
+  const {token,expires_at}=result.data.undo;
+  const clock=t.mock.method(Date,"now",()=>Date.parse(expires_at));
+  try { assert.equal((await undoStatus(owner,"apps",token)).status,409); }
+  finally {clock.mock.restore();}
+  await db.user.update({where:{id:users.superadmin.id},data:{role:"admin"}});
+  assert.equal((await undoStatus(owner,"apps",token)).status,403);
+  assert.equal((await db.application.findUniqueOrThrow({where:{key:"crm"}})).enabled,false);
+});

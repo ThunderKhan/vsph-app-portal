@@ -27,4 +27,6 @@ States: OPEN, IN_PROGRESS (optional), IN_REVIEW, DONE (on merge)/DONE, BLOCKED, 
 
 | [TCT-012 — Product identity, profile and appearance](TCT-012-product-identity-profile-appearance.md) | Owner-directed reviewed management/audit/export baseline and actual independent product integrations | Slot |
 
+| [TCT-013 — Undo a status change](TCT-013-status-undo.md) | Owner-directed, using TCT-010/011 audit and bulk policy | Review |
+
 No production deployment follows from ticket backlog. See [template](TEMPLATE.md), [parallel rules](PARALLEL.md), [MVP](../02_MVP.md) and [decisions](../14_DECISIONS.md).

@@ -381,3 +381,11 @@
   .admin-record-print-sheet th,.admin-record-print-sheet td { text-align:left; vertical-align:top; overflow-wrap:anywhere; border-bottom:1px solid #bbb; padding:4pt; }
   .admin-record-print-sheet tr { break-inside:avoid; }
 }
+
+.portal-admin .admin-undo-toast {
+  display: flex; gap: 1rem; align-items: center; max-width: min(26rem, calc(100vw - 2rem));
+  width: fit-content; margin: 0 0 1rem; padding: .5rem .75rem; border-radius: .75rem;
+  background: var(--vsph-white); color: var(--ink);
+  box-shadow: 0 3px 18px rgb(0 0 0 / 14%);
+}
+.portal-admin .admin-undo-toast button { min-height: 44px; }

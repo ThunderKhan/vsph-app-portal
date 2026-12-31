@@ -1,3 +1,4 @@
+import {issueUndo,resolveUndo} from "./status-undo.js";
 import express from "express";
 import {randomBytes} from "node:crypto";
 import {issueAccountLink} from "./account-actions.js";
@@ -352,8 +353,13 @@ export function registerManagement(app,db,principal,csrfRequired,mailer={enabled
         if(!query&&req.originalUrl.includes("?"))invalid();
         if(mutation&&!body)bodyless(req);
         const result=await handler(tx,actor,req);
-        if(audit&&result.events.length)
-          await appendAudit(tx,verified,audit.operation,{kind:"http",code:result.status},result.events);
+        if(audit&&result.events.length){
+          const batch=await appendAudit(tx,verified,audit.operation,{kind:"http",code:result.status},result.events);
+          if(audit.undoType&&req.get("Prefer")==="return=status-undo"){
+            const undo=await issueUndo(tx,config.secret,[actor.id,req.get("X-CSRFToken")],audit.undoType,batch,result.events);
+            if(undo)result.body={...result.body,user_id:actor.id,undo};
+          }
+        }
         return result;
       },serializable);
     }catch(e){
@@ -404,19 +410,31 @@ export function registerManagement(app,db,principal,csrfRequired,mailer={enabled
       withActor((tx,actor,req)=>handler(tx,actor,req,method==="put"),{mutation:true,
         audit:operation(method,route,type+(method==="put"?".added":".removed"))}));
   };
+  const statusWrite=(route,type,handler,action)=>app.patch(base+route,csrfRequired,jsonType,json,
+    withActor(handler,{body:true,mutation:true,audit:{...operation("patch",route,action),undoType:type}}));
+  for(const [type,action] of [["users","user.updated"],["organizations","organization.updated"],["apps","application.updated"]]){
+    write("post","/undo-status/"+type,async(tx,actor,req)=>{
+      const {token}=fields(req.body,["token"]);
+      const inverse=await resolveUndo(tx,config.secret,[actor.id,req.get("X-CSRFToken")],actor.id,type,token);
+      if(!inverse)conflict();
+      const result=await bulkStatus(tx,actor,{body:inverse},type);
+      if(result.body.unchanged_count!==0)conflict();
+      return result;
+    },action);
+  }
   app.get(base,withActor(registry));
   app.get(base+"/audit",withActor(readAudit,{query:true}));
-  write("patch","/bulk-status/users",(tx,actor,req)=>bulkStatus(tx,actor,req,"users"),"user.updated");
-  write("patch","/bulk-status/organizations",(tx,actor,req)=>bulkStatus(tx,actor,req,"organizations"),"organization.updated");
-  write("patch","/bulk-status/apps",(tx,actor,req)=>bulkStatus(tx,actor,req,"apps"),"application.updated");
+  statusWrite("/bulk-status/users","users",(tx,actor,req)=>bulkStatus(tx,actor,req,"users"),"user.updated");
+  statusWrite("/bulk-status/organizations","organizations",(tx,actor,req)=>bulkStatus(tx,actor,req,"organizations"),"organization.updated");
+  statusWrite("/bulk-status/apps","apps",(tx,actor,req)=>bulkStatus(tx,actor,req,"apps"),"application.updated");
   write("post","/users",(tx,actor,req)=>createUser(tx,actor,req,mailer,config),"user.created",invitationRate());
   // Token issuance is not a user field/grant mutation. It is not falsely
   // represented as a successful user.updated audit event.
   app.post(base+"/users/:id/invitation",csrfRequired,jsonType,json,invitationRate(true),
     withActor((tx,actor,req)=>resendInvitation(tx,actor,req,mailer,config),{body:true,mutation:true}));
-  write("patch","/users/:id",updateUser,"user.updated");
-  write("post","/organizations",createOrg,"organization.created");write("patch","/organizations/:id",updateOrg,"organization.updated");
-  write("post","/apps",createApp,"application.created");write("patch","/apps/:appKey",updateApp,"application.updated");
+  statusWrite("/users/:id","users",updateUser,"user.updated");
+  write("post","/organizations",createOrg,"organization.created");statusWrite("/organizations/:id","organizations",updateOrg,"organization.updated");
+  write("post","/apps",createApp,"application.created");statusWrite("/apps/:appKey","apps",updateApp,"application.updated");
   link("/organizations/:orgId/members/:userId",membership,"membership");
   link("/organizations/:orgId/apps/:appKey",organizationApp,"organization_application");
   link("/users/:userId/grants/:appKey",directGrant,"direct_grant");

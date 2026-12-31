@@ -297,7 +297,7 @@ with tempfile.TemporaryDirectory() as tmp:
                 access.get_by_role('button',name='Disable user',exact=True).click();d=dialog();submit(d,'Disable');d.wait_for(state='hidden')
                 access.get_by_role('button',name='Enable user',exact=True).wait_for()
                 assert next(x for x in snap()['users'] if x['id']==usr['id'])['active'] is False
-                access.get_by_role('button',name='Enable user',exact=True).click();d=dialog();submit(d,'Enable');d.wait_for(state='hidden')
+                q.get_by_role('button',name='Undo',exact=True).click();q.get_by_text('Previous account status restored. Revoked sessions stay signed out.',exact=True).wait_for()
                 access.get_by_role('button',name='Disable user',exact=True).wait_for()
                 assert next(x for x in snap()['users'] if x['id']==usr['id'])['active'] is True
                 print('PASS standalone user edit save/cancel, role and confirmed status changes, own-account protection',flush=True)
