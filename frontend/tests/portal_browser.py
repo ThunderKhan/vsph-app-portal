@@ -25,6 +25,36 @@ from browser_process import preview_command, stop_process
 FRONTEND = Path(__file__).resolve().parents[1]
 
 
+def install_breakpoint_race_fixture(page):
+    """Delay delivery (not the actual viewport change) to exercise Ctrl+K during resize."""
+    page.add_init_script("""
+        (() => {
+            const original = window.matchMedia.bind(window);
+            const pending = new Set();
+            let held = false;
+            window.portalBreakpointFixture = {
+                hold() { held = true; },
+                release() {
+                    held = false;
+                    for (const media of pending) media.dispatchEvent(new Event('change'));
+                    pending.clear();
+                },
+                count() { return pending.size; }
+            };
+            window.matchMedia = query => {
+                const media = original(query);
+                if (query === '(max-width: 760px)') media.addEventListener('change', event => {
+                    if (held) {
+                        pending.add(media);
+                        event.stopImmediatePropagation();
+                    }
+                }, { capture: true });
+                return media;
+            };
+        })();
+    """)
+
+
 def email_pending_labels(browser, origin):
     """Exercise four different privileged email flows without sending any email."""
     for route, idle, pending in (
@@ -94,6 +124,7 @@ def main():
             email_pending_labels(browser, origin)
             context = browser.new_context(viewport={"width": 1600, "height": 1066})
             page = context.new_page()
+            install_breakpoint_race_fixture(page)
             external = []
             writes = []
             allowed_writes = []
@@ -506,9 +537,24 @@ def main():
             page.locator(".dashboard-filter-bar").get_by_role("button", name="Clear search", exact=True).click()
             page.locator(".dashboard-content").get_by_role("button", name="Open VSPH LMS", exact=True).wait_for()
             for width in (320,390,1600):
+                shell = page.locator(".dashboard-shell")
+                narrow = "true" if width <= 760 else "false"
+                crossing_breakpoint = shell.get_attribute("data-narrow") != narrow
+                if crossing_breakpoint:
+                    page.evaluate("window.portalBreakpointFixture.hold()")
                 page.set_viewport_size({"width":width,"height":844 if width<760 else 1066})
+                if crossing_breakpoint:
+                    # The physical viewport is already changed, but React still has
+                    # the previous breakpoint. Exercise a single shortcut in that gap.
+                    page.wait_for_function("window.portalBreakpointFixture.count() > 0")
+                    assert shell.get_attribute("data-narrow") != narrow
                 page.keyboard.press("Control+k")
+                if crossing_breakpoint:
+                    page.evaluate("window.portalBreakpointFixture.release()")
+                page.locator(f'.dashboard-shell[data-narrow="{narrow}"][data-collapsed="false"]').wait_for()
                 field = page.get_by_role("searchbox", name="Search apps")
+                field.wait_for()
+                assert field.evaluate("el=>document.activeElement===el")
                 field.fill("x"*160)
                 field.press("Enter")
                 page.get_by_role("heading", name="All apps").wait_for()

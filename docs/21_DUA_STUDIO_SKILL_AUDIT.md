@@ -34,6 +34,7 @@ The ledger is **not** a universal certification, a production security assessmen
 - Both generated route-boundary tests and six focused Python verification-harness tests passed.
 - Integrated management browser regression passed 23 checkpoints against a distinct fresh MariaDB, covering profile, theme, organization and app CRUD, account access, filtered and selected exports, bulk operations, audit, actor switching, and mobile layout.
 - Full login/dashboard browser regression passed on another fresh MariaDB: negative auth, role isolation and authorized launch, history, cross-tab actor changes, search, logout, keyboard and responsive layout, approved artwork, pending email copy, and no unexpected writes or external requests.
+- Initial hosted auth regression exposed a viewport-change/shortcut race: Ctrl+K could focus an old desktop input that the new mobile render then unmounted. Two independent delayed media-query reproductions confirmed it. The correction reconciles the actual breakpoint before opening search and focuses the committed layout. A deterministic resize-and-one-shortcut browser assertion covers both directions.
 - Hosted Docker and full hosted gate results are verified against the published commit separately; local browser tests never contact production.
 
 ## Review ledger

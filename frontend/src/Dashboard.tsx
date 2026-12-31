@@ -93,7 +93,7 @@ function useNarrow() {
     media.addEventListener('change', change)
     return () => media.removeEventListener('change', change)
   }, [])
-  return narrow
+  return [narrow, setNarrow] as const
 }
 
 function AccountMenu({ userId, displayName, disabled, profile, logout }: { userId: number; displayName: string; disabled: boolean; profile: () => void; logout: () => void }) {
@@ -223,7 +223,7 @@ export default function Dashboard({ session, route, onNavigate, refreshSession, 
   const [query, setQuery] = useState('')
   const applePlatform = isApplePlatform()
   const searchModifier = applePlatform ? '⌘' : 'Ctrl'
-  const narrow = useNarrow(), [mobileOpen, setMobileOpen] = useState(false)
+  const [narrow, setNarrow] = useNarrow(), [mobileOpen, setMobileOpen] = useState(false)
   const isCollapsed = narrow ? !mobileOpen : desktopCollapsed
   const [adminOpen, setAdminOpen] = useState(() => isAdminRoute(route))
   const adminActive = isAdminRoute(route)
@@ -311,17 +311,21 @@ export default function Dashboard({ session, route, onNavigate, refreshSession, 
     else onDesktopCollapsed(!desktopCollapsed)
   }, [isCollapsed, narrow, desktopCollapsed, onDesktopCollapsed])
   const openSearch = useCallback(() => {
-    if (!isCollapsed) { searchInput.current?.focus(); return }
+    // The media-query change event can arrive after a keyboard shortcut.
+    // Reconcile the actual breakpoint before opening the appropriate sidebar.
+    const currentNarrow = window.matchMedia(narrowQuery).matches
+    if (currentNarrow === narrow && !isCollapsed) { searchInput.current?.focus(); return }
     pendingSearchFocus.current = true
-    if (narrow) setMobileOpen(true)
+    setNarrow(currentNarrow)
+    if (currentNarrow) setMobileOpen(true)
     else onDesktopCollapsed(false)
-  }, [isCollapsed, narrow, onDesktopCollapsed])
-  useEffect(() => {
+  }, [isCollapsed, narrow, onDesktopCollapsed, setNarrow])
+  useLayoutEffect(() => {
     if (!isCollapsed && pendingSearchFocus.current) {
       pendingSearchFocus.current = false
       searchInput.current?.focus()
     }
-  }, [isCollapsed])
+  }, [isCollapsed, narrow])
   useEffect(() => {
     function key(event: globalThis.KeyboardEvent) {
       if (event.defaultPrevented || event.repeat || document.querySelector('dialog[open]')) return
