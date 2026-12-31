@@ -8,6 +8,9 @@ those fixture users' generated password. Never run this test against real data.
 Vite preview binds 5173 to match the backend's exact allowed local origins.
 Optional: PLAYWRIGHT_CHROMIUM_EXECUTABLE and PORTAL_SCREENSHOTS_DIR.
 """
+if not __debug__:
+    raise SystemExit("This verification requires Python assertions; run without -O or PYTHONOPTIMIZE.")
+
 import hashlib
 import os
 from pathlib import Path
@@ -17,8 +20,49 @@ import urllib.error
 import urllib.request
 
 from playwright.sync_api import sync_playwright
+from browser_process import preview_command, stop_process
 
 FRONTEND = Path(__file__).resolve().parents[1]
+
+
+def email_pending_labels(browser, origin):
+    """Exercise four different privileged email flows without sending any email."""
+    for route, idle, pending in (
+        ("forgot-password", "Request reset link", "Requesting reset link…"),
+        ("invite", "Set password", "Setting password…"),
+        ("reset-password", "Reset password", "Resetting password…"),
+        ("confirm-email", "Confirm email", "Confirming email…"),
+    ):
+        page = browser.new_page()
+        held = []
+
+        def intercept(request):
+            if not request.request.url.startswith(origin + "/"):
+                request.abort()
+            elif request.request.method == "POST":
+                held.append(request)  # Keep the operation pending; never forward it.
+            elif request.request.url == origin + "/portal-api/session":
+                request.fulfill(json={"authenticated": False, "user": None,
+                                      "csrf_token": "synthetic", "email_enabled": True})
+            else:
+                request.continue_()
+
+        page.route("**/*", intercept)
+        fragment = "" if route == "forgot-password" else "#token=" + "a" * 64
+        page.goto(f"{origin}/auth/{route}{fragment}")
+        if route == "forgot-password":
+            page.get_by_label("Email").fill("fixture@example.invalid")
+        else:
+            label = "Current password" if route == "confirm-email" else "New password"
+            page.get_by_label(label, exact=True).fill("DemoFixtureUnlisted123!")
+            if route != "confirm-email":
+                page.get_by_label("Confirm new password").fill("DemoFixtureUnlisted123!")
+        page.get_by_role("button", name=idle, exact=True).click()
+        assert page.get_by_role("button", name=pending, exact=True).is_disabled()
+        assert page.locator("form").get_attribute("aria-busy") == "true"
+        for request in held:
+            request.abort()
+        page.close()
 
 
 def main():
@@ -26,7 +70,7 @@ def main():
     port = 5173
     origin = f"http://127.0.0.1:{port}"
     server = subprocess.Popen(
-        ["npm", "run", "preview", "--", "--host", "127.0.0.1", "--port", str(port), "--strictPort"],
+        preview_command(FRONTEND, port),
         cwd=FRONTEND,
         stdout=subprocess.DEVNULL,
         stderr=subprocess.DEVNULL,
@@ -47,6 +91,7 @@ def main():
         screenshots = os.environ.get("PORTAL_SCREENSHOTS_DIR")
         with sync_playwright() as playwright:
             browser = playwright.chromium.launch(**options)
+            email_pending_labels(browser, origin)
             context = browser.new_context(viewport={"width": 1600, "height": 1066})
             page = context.new_page()
             external = []
@@ -312,6 +357,10 @@ def main():
             password.focus()
             page.keyboard.press("Tab")
             show = page.get_by_role("button", name="Show password")
+            mail_icon = page.locator(".input-wrap > svg").bounding_box()
+            eye_icon = show.locator("svg").bounding_box()
+            assert abs((mail_icon["x"] + mail_icon["width"] / 2) - (eye_icon["x"] + eye_icon["width"] / 2)) < 1
+
             assert show.get_attribute("aria-controls") == "password"
             assert show.evaluate("el=>el===document.activeElement")
             page.keyboard.press("Space")
@@ -557,6 +606,7 @@ def main():
             menu = page.get_by_role("menu", name="Account")
             menu.wait_for()
             assert menu.get_by_role("menuitem").all_text_contents() == ["Profile", "Logout"]
+            assert menu.evaluate("el => parseFloat(getComputedStyle(el).getPropertyValue('--popover-entry-y')) > 0")  # footer menu opens upward from its button
             page.keyboard.press("Escape")
             assert not menu.count() and account.evaluate("el=>document.activeElement===el")
             account.click()
@@ -593,10 +643,11 @@ def main():
                 page.reload(wait_until="networkidle")
                 apps.get_by_text("Couldn’t load your apps.", exact=False).wait_for()
                 activity.get_by_text("Couldn’t load your activity.", exact=False).wait_for()
+                activity.get_by_role("button", name="Reload activity", exact=True).wait_for()
                 assert not page.get_by_role("button", name="Open VSPH CRM", exact=True).count()
                 assert not page.get_by_role("button", name="Open VSPH LMS", exact=True).count()
                 page.unroute(pattern, wrong_actor)
-                apps.get_by_role("button", name="Try again", exact=True).click()
+                apps.get_by_role("button", name="Reload apps", exact=True).click()
                 apps.get_by_role("button", name="Open VSPH CRM", exact=True).wait_for()
                 activity.get_by_role("button", name="Open VSPH LMS", exact=True).wait_for()
             # Apple recipe: exact one neutral shadow, small hover enlargement,
@@ -666,7 +717,7 @@ def main():
             page.locator("#app-search-results").get_by_text("Couldn’t load your apps.", exact=True).wait_for()
             assert page.locator(".dashboard-search [role=status]").inner_text() == "Couldn’t load your apps."
             page.unroute("**/portal-api/apps", hold_catalog)
-            apps.get_by_role("button", name="Try again", exact=True).click()
+            apps.get_by_role("button", name="Reload apps", exact=True).click()
             apps.get_by_role("button", name="Open VSPH CRM", exact=True).wait_for()
             search.fill("")
             # 200% desktop zoom-equivalent browser device metrics: same
@@ -751,6 +802,7 @@ def main():
             page.wait_for_timeout(170)
             assert panel.evaluate("el=>getComputedStyle(el).opacity") == "1"
             toggle.press("Enter")
+            assert page.locator(".dashboard-nav-scroll").evaluate("el=>getComputedStyle(el).overscrollBehaviorY") == "contain"
             # Five-knob geometry override in actual DOM, not just formula math.
             page.emulate_media(reduced_motion="reduce")
             for knob in (28,32,40):
@@ -889,8 +941,7 @@ def main():
             browser.close()
         print("PASS: real Node/Express login, reject wrong credentials, zero-app user and reserved admin, LMS-only user, superadmin all apps, server-vetted launch, session/remember cookies, cross-tab principal refresh, real logout, anonymous /apps gate, actual registered launch history, authorized search, sidebar, profile and responsive dashboard, actor-bound catalog and history, deterministic local Notionists avatar, Apple hover/shadow/corners and five-knob sidebar DOM geometry; stable screen-reader statuses/descriptions, skip link, 200% desktop zoom-equivalent reflow and coarse-pointer controls; approved login artwork, five viewports, password reveal, native bounce checkbox, inline validation, keyboard, reduced motion; no external requests, unexpected writes or browser storage.")
     finally:
-        server.terminate()
-        server.wait(timeout=10)
+        stop_process(server)
 
 
 if __name__ == "__main__":

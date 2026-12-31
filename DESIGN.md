@@ -1,5 +1,15 @@
 # VSPH Design System
 
+## Applying this guide to the App Portal
+
+The approved portal layouts and component behavior are in [the portal UX contract](docs/06_design.md). The historical VSPH Leads examples below explain where the shared palette came from; they are not requirements for portal navigation, copy, icons, or product features.
+
+- Use the local [wordmark](frontend/public/branding/vsph-logo.svg) and its [dark-surface variant](frontend/public/branding/vsph-logo-dark.svg). The [V mark](frontend/public/branding/vsph-mark.svg) identifies the collapsed rail, the favicon and the seeded VSPH organization. CRM and LMS keep their own application marks.
+- Use the portal's existing Phosphor interface icons, local account avatars and [theme styles](frontend/src/theme.css). The Tabler and lead-research examples below are not instructions to replace them.
+- Keep portal labels short and factual. Use actual grants, activity and action outcomes; do not add marketing copy or imply that a user has product access just because an application exists in the registry.
+- Keep the desktop sign-in illustration separate from the form. Use the sidebar for signed-in navigation; no second ribbon. The launcher has spacious artwork and app names, while administration uses compact, left-aligned tables. Reserve elevation for floating controls.
+- System, Light and Dark are supported through the existing theme tokens, not automatic inversion of brand artwork.
+
 ## Color Palette
 
 | Token | Hex | Usage |

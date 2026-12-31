@@ -40,23 +40,23 @@ function PasswordForm({email,change,close}:{email:string;change:AccountCallbacks
   </form>
 }
 function EmailForm({email,change,close}:{email:string;change:AccountCallbacks['onEmailChange'];close:()=>void}){
-  const form=useRef<HTMLFormElement>(null),lock=useRef(false),[busy,setBusy]=useState(false),[message,setMessage]=useState<{error:boolean;text:string}|null>(null)
+  const form=useRef<HTMLFormElement>(null),lock=useRef(false),[busy,setBusy]=useState(false),[message,setMessage]=useState<{error:boolean;text:string;field?:"new-email"|"current-password"}|null>(null)
   const clearPassword=()=>{const password=form.current?.querySelector<HTMLInputElement>('input[type=password]');if(password)password.value=''}
   useEffect(()=>{function hidden(){if(document.visibilityState==='hidden')clearPassword()}document.addEventListener('visibilitychange',hidden);window.addEventListener('pagehide',clearPassword);return()=>{document.removeEventListener('visibilitychange',hidden);window.removeEventListener('pagehide',clearPassword);clearPassword()}},[])
   async function submit(event:FormEvent<HTMLFormElement>){
     event.preventDefault();if(lock.current)return;setMessage(null)
     const data=new FormData(event.currentTarget),next=String(data.get('new-email')??'').trim().toLowerCase(),current=String(data.get('current-password')??'')
-    if(!next||next.length>254||!/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(next)||next===email.toLowerCase()){setMessage({error:true,text:'Enter a different valid email address.'});form.current?.querySelector<HTMLInputElement>('#profile-new-email')?.focus();return}
-    if(!current){setMessage({error:true,text:'Enter your current password.'});form.current?.querySelector<HTMLInputElement>('input[type=password]')?.focus();return}
+    if(!next||next.length>254||!/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(next)||next===email.toLowerCase()){setMessage({error:true,field:'new-email',text:'Enter a different valid email address.'});form.current?.querySelector<HTMLInputElement>('#profile-new-email')?.focus();return}
+    if(!current){setMessage({error:true,field:'current-password',text:'Enter your current password.'});form.current?.querySelector<HTMLInputElement>('input[type=password]')?.focus();return}
     lock.current=true;setBusy(true);clearPassword()
     try{const result=await change(next,current);setMessage(result.ok?{error:false,text:'Confirmation requested. Check your new email for the link. Keep using your current email until you confirm.'}:{error:true,text:result.message});if(result.ok)form.current?.reset()}
     finally{lock.current=false;setBusy(false)}
   }
   return <form className="account-inline-form" ref={form} noValidate onSubmit={submit} aria-busy={busy} onInput={()=>setMessage(null)}>
-    <div className="admin-field"><label htmlFor="profile-new-email">New email address</label><input autoFocus id="profile-new-email" name="new-email" type="email" autoComplete="email" spellCheck={false} maxLength={254} required disabled={busy}/></div>
-    <div className="admin-field"><label htmlFor="profile-email-password">Current password</label><input id="profile-email-password" name="current-password" type="password" autoComplete="current-password" maxLength={1024} required disabled={busy}/></div>
+    <div className="admin-field"><label htmlFor="profile-new-email">New email address</label><input autoFocus id="profile-new-email" name="new-email" type="email" autoComplete="email" spellCheck={false} aria-invalid={message?.field==='new-email'} aria-describedby={message?.field==='new-email'?'profile-email-change-message':undefined} maxLength={254} required disabled={busy}/></div>
+    <div className="admin-field"><label htmlFor="profile-email-password">Current password</label><input id="profile-email-password" name="current-password" type="password" autoComplete="current-password" aria-invalid={message?.field==='current-password'} aria-describedby={message?.field==='current-password'?'profile-email-change-message':undefined} maxLength={1024} required disabled={busy}/></div>
     <p className="admin-help">Confirm the change using the secure link sent to your new email address. Your current email remains active until then.</p>
-    {message&&<p className={message.error?'account-error':'account-status'} role={message.error?'alert':'status'}>{message.text}</p>}
+    {message&&<p id="profile-email-change-message" className={message.error?'account-error':'account-status'} role={message.error?'alert':'status'}>{message.text}</p>}
     <div className="account-form-actions"><button type="button" className="admin-secondary" disabled={busy} onClick={()=>{clearPassword();close()}}>Cancel</button><button type="submit" className="admin-primary" disabled={busy}>{busy?'Requesting…':'Request email change'}</button></div>
   </form>
 }
@@ -97,9 +97,8 @@ export function SettingsPage({searchModifier}:{searchModifier:'Ctrl'|'⌘'}){
   const {mode,choose}=usePortalTheme(),[notice,setNotice]=useState<string|null>(null)
   const options:{mode:ThemePreference;name:string;Icon:typeof SunIcon}[]=[{mode:'system',name:'System',Icon:MonitorIcon},{mode:'light',name:'Light',Icon:SunIcon},{mode:'dark',name:'Dark',Icon:MoonIcon}]
   return <section className="dashboard-page account-page" aria-labelledby="settings-heading"><h1 id="settings-heading">Settings</h1>
-    <section className="account-panel" aria-labelledby="appearance-heading"><h2 id="appearance-heading">Appearance</h2><p>Choose a theme for this browser.</p>
-      <fieldset className="theme-options"><legend>Theme</legend>{options.map(({mode:choice,name,Icon})=><label className="theme-option" key={choice} data-current={mode===choice}><input type="radio" name="portal-theme" checked={mode===choice} onChange={()=>{const saved=choose(choice);setNotice(saved?'Theme preference saved.':'Theme changed for this visit. Browser storage is unavailable.')}}/><Icon aria-hidden="true"/>{name}</label>)}</fieldset>
-      {notice&&<p className="account-status" role="status">{notice}</p>}
+    <section className="account-panel" aria-labelledby="appearance-heading"><h2 id="appearance-heading">Appearance</h2><p role="status">{notice??'Choose a theme for this browser.'}</p>
+      <fieldset className="theme-options"><legend>Theme</legend>{options.map(({mode:choice,name,Icon})=><label className="theme-option" key={choice} data-current={mode===choice}><input type="radio" name="portal-theme" checked={mode===choice} onChange={()=>{const saved=choose(choice);setNotice(saved?`${name} theme saved.`:'Theme changed for this visit. Browser storage is unavailable.')}}/><Icon aria-hidden="true"/>{name}</label>)}</fieldset>
     </section>
     <section className="account-panel" aria-labelledby="shortcuts-heading"><h2 id="shortcuts-heading">Keyboard shortcuts</h2><dl className="dashboard-shortcuts"><div><dt>Search apps</dt><dd><kbd aria-label={searchModifier==='⌘'?'Command':undefined}>{searchModifier}</kbd><span>+</span><kbd>K</kbd></dd></div><div><dt>Expand or collapse sidebar</dt><dd><kbd>Ctrl</kbd><span>+</span><kbd>Shift</kbd><span>+</span><kbd>S</kbd></dd></div></dl><p>If your browser uses these shortcuts, use the sidebar buttons instead.</p></section>
   </section>

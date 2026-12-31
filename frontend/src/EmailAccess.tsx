@@ -5,6 +5,12 @@ import {passwordProblem} from './PasswordChange'
 import {DASHBOARD_PATH,FORGOT_PASSWORD_PATH,LOGIN_PATH,type EmailAuthRoute,type PortalRoute} from './portal-routes'
 import type {EmailLinkPurpose,PortalSession,SignInResult} from './portal-api'
 const headings={'/auth/forgot-password':'Reset password','/auth/invite':'Set your password','/auth/reset-password':'Reset your password','/auth/confirm-email':'Confirm email address'} as const
+const submitCopy={
+  '/auth/forgot-password':['Request reset link','Requesting reset link…'],
+  '/auth/invite':['Set password','Setting password…'],
+  '/auth/reset-password':['Reset password','Resetting password…'],
+  '/auth/confirm-email':['Confirm email','Confirming email…'],
+} as const satisfies Record<EmailAuthRoute,readonly [string,string]>
 const linkPurpose={'/auth/invite':'invite','/auth/reset-password':'reset','/auth/confirm-email':'email'} as const
 export default function EmailAccess({route,session,checking,token,error,go,retry,logout,requestReset,redeem}:{
   route:EmailAuthRoute;session:PortalSession|null;checking:boolean;token:string|null;error:string|null;
@@ -58,7 +64,7 @@ export default function EmailAccess({route,session,checking,token,error,go,retry
           <div className="admin-field"><label htmlFor="link-password">{purpose==='email'?'Current password':'New password'}</label><div className="admin-password-input"><input id="link-password" name="password" type={reveal?'text':'password'} autoComplete={purpose==='email'?'current-password':'new-password'} maxLength={1024} spellCheck={false} aria-describedby={purpose!=='email'?'link-password-hint':undefined} required disabled={busy}/><button className="admin-reveal" type="button" aria-controls="link-password" aria-label={reveal?'Hide password':'Show password'} aria-pressed={reveal} disabled={busy} onClick={()=>setReveal(value=>!value)}>{reveal?<EyeSlashIcon/>:<EyeIcon/>}</button></div>{purpose!=='email'&&<p className="admin-help" id="link-password-hint">Use 15–1,024 characters, including at least 8 different characters. Do not include the part of your email before @.</p>}</div>
           {purpose!=='email'&&<div className="admin-field"><label htmlFor="link-confirm">Confirm new password</label><input id="link-confirm" name="confirm" type="password" autoComplete="new-password" maxLength={1024} required disabled={busy}/></div>}
         </>}
-        <button className="admin-primary" type="submit" disabled={busy}>{busy?'Working…':forget?'Request reset link':purpose==='email'?'Confirm email':purpose==='invite'?'Set password':'Reset password'}</button>
+        <button className="admin-primary" type="submit" disabled={busy}>{submitCopy[route][busy?1:0]}</button>
       </form>}
       {notice&&<p role={notice.error?'alert':'status'} className={notice.error?'account-error':'account-status'}>{notice.text}</p>}{purpose==='reset'&&notice?.error&&notice.text.includes('invalid or expired')&&<button type="button" className="admin-secondary" onClick={()=>go(FORGOT_PASSWORD_PATH)}>Request a new link</button>}
       <div className="portal-password-actions"><button type="button" className="text-action" onClick={()=>{clear();go(session?.authenticated?DASHBOARD_PATH:LOGIN_PATH)}} disabled={busy}>{session?.authenticated?'Back to portal':'Back to sign-in'}</button></div>

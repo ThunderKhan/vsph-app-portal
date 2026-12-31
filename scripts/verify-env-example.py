@@ -1,4 +1,7 @@
 """Validate the manual env template with a separate disposable config only."""
+if not __debug__:
+    raise SystemExit("This verification requires Python assertions; run without -O or PYTHONOPTIMIZE.")
+
 import pathlib
 import secrets
 import subprocess

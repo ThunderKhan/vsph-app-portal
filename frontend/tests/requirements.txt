@@ -1,0 +1,2 @@
+# Shared by both portal browser CI jobs.
+playwright==1.62.0

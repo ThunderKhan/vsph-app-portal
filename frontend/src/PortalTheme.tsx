@@ -8,7 +8,15 @@ function stored():ThemePreference{
 function apply(mode:ThemePreference){
   const dark=mode==='dark'||mode==='system'&&window.matchMedia('(prefers-color-scheme: dark)').matches
   const root=document.documentElement
-  root.dataset.theme=dark?'dark':'light';root.dataset.themeMode=mode;root.style.colorScheme=dark?'dark':'light'
+  const next=dark?'dark':'light'
+  if(root.dataset.theme!==next){
+    // Apply all theme colors in one paint, without animating every idle control.
+    root.setAttribute('data-theme-changing','')
+    root.dataset.theme=next;root.style.colorScheme=next
+    void root.offsetWidth
+    root.removeAttribute('data-theme-changing')
+  }
+  root.dataset.themeMode=mode
   document.querySelector<HTMLMetaElement>('meta[name="color-scheme"]')?.setAttribute('content',dark?'dark':'light')
   document.querySelector<HTMLMetaElement>('meta[name="theme-color"]')?.setAttribute('content',dark?'#101722':'#F1F2F2')
 }

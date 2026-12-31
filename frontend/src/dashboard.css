@@ -29,12 +29,12 @@
   --dashboard-elevation-hover: 2px 4px 16px 0 rgba(0,0,0,.16);
   --dashboard-hover-time: 300ms;
   --dashboard-hover-ease: cubic-bezier(0,0,.5,1);
-  --dashboard-active: #edf4fb;
+  --dashboard-active: var(--tint);
   --dashboard-banner: #e5f0fa;
-  --dashboard-border: #e4e7ec;
-  --dashboard-surface: #f7f8fa;
-  --dashboard-text: #182230;
-  --dashboard-secondary: #435c7d;
+  --dashboard-border: var(--line);
+  --dashboard-surface: var(--surface);
+  --dashboard-text: var(--ink);
+  --dashboard-secondary: var(--muted);
   display: grid;
   grid-template-columns: var(--sidebar-current) minmax(0, 1fr);
   grid-template-rows: minmax(0, 1fr);
@@ -98,8 +98,8 @@
 .account-avatar { border-radius: 50%; display: block; width: 36px; height: 36px; object-fit: contain; background: var(--dashboard-banner); }
 .account-avatar.account-avatar-loading { display: grid; }
 .dashboard-popover { position: absolute; top: calc(100% + 8px); z-index: 30; border: 1px solid var(--dashboard-border); background: var(--vsph-white); border-radius: calc(var(--sb-radius) + var(--sb-radius)); box-shadow: var(--dashboard-elevation); padding: var(--sb-radius); transform-origin: top right; animation: dashboard-popover-in 150ms cubic-bezier(.23,1,.32,1); }
-@keyframes dashboard-popover-in { from { opacity: 0; transform: translateY(-4px); } to { opacity: 1; transform: translateY(0); } }
-.dashboard-account-menu { top: auto; bottom: calc(100% + 8px); left: 0; right: auto; min-width: 150px; transform-origin: bottom left; }
+@keyframes dashboard-popover-in { from { opacity: 0; transform: translateY(var(--popover-entry-y, -4px)); } to { opacity: 1; transform: translateY(0); } }
+.dashboard-account-menu { --popover-entry-y: 4px; top: auto; bottom: calc(100% + 8px); left: 0; right: auto; min-width: 150px; transform-origin: bottom left; }
 .dashboard-search-results { transform-origin: top left; }
 .dashboard-popover button { width: 100%; display: flex; align-items: center; gap: 10px; padding: 8px 10px; min-height: 40px; text-align: left; border: 0; border-radius: var(--sb-radius); background: transparent; color: var(--dashboard-text); transition: background-color 150ms, color 150ms; }
 .dashboard-popover button:hover:not(:disabled), .dashboard-popover button:focus-visible { background: var(--dashboard-active); color: var(--vsph-navy); }

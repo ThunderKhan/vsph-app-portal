@@ -22,3 +22,14 @@
 | Release | Owner approval, exact CI/review, controlled deploy, rollback/integration checks |
 
 Use synthetic data unless specific integration authorized. Report PASS/FAIL/BLOCKED/NOT RUN separately. Build success does not establish identity or production acceptance. High-risk changes require human review or explicit documented narrow risk acceptance.
+
+### Manual screen-reader spot check
+
+Use a disposable fixture account. Record the reader, browser, OS, build and actual announcement for each check. Start with NVDA/Firefox or Chrome on Windows and VoiceOver/Safari on macOS or iOS. Role-based browser assertions do not verify spoken output.
+
+1. Sign in with a required field blank. Verify the invalid input receives focus and its error is associated; correct it and submit the fixture account.
+2. On the dashboard, use the skip link. In Search apps, enter a query with no matches. Verify the result status is announced; Escape should close the results without losing search focus.
+3. Open the account menu, choose Profile and return. With the superadmin fixture, open a creation dialog, step forward and back, then cancel. Verify its name, step progress, keyboard boundary and focus return without creating a record.
+4. On an administration list with two synthetic rows, select one. Verify the individual checked state and the select-all mixed state. Copy the selected export and confirm the completion status is announced only after success.
+
+Report actual observed blockers separately. Mark any untested reader/device as **not tested**, not as passing.

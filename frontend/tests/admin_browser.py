@@ -6,34 +6,65 @@ fixtures, starts local listeners, and generates transient passwords. Never
 point it at existing accounts or real data. Optional PORTAL_SCREENSHOTS_DIR
 and PLAYWRIGHT_CHROMIUM_EXECUTABLE; all captures exclude credentials.
 """
-import os, pathlib, subprocess, time, urllib.request, urllib.parse, secrets, re, tempfile
+if not __debug__:
+    raise SystemExit("This verification requires Python assertions; run without -O or PYTHONOPTIMIZE.")
+
+import http.client
+import os
+import pathlib
+import re
+import secrets
+import subprocess
+import tempfile
+import time
+import urllib.parse
+import urllib.request
 from playwright.sync_api import sync_playwright
+from browser_process import preview_command, stop_process
 from audit_smoke import audit_browser_smoke
 from profile_setup_smoke import profile_setup_smoke
 from admin_bulk_smoke import admin_bulk_smoke
 from record_export_smoke import record_export_browser_smoke
+def wait_for_listener(url: str) -> None:
+    """Wait for a local fixture server; surface unexpected errors immediately."""
+    for attempt in range(100):
+        try:
+            with urllib.request.urlopen(url, timeout=1):
+                return
+        except (OSError, http.client.HTTPException) as exc:
+            if attempt == 99:
+                raise RuntimeError(f"Fixture listener unavailable: {url}") from exc
+            time.sleep(0.2)
+
+
 F=pathlib.Path(__file__).resolve().parents[1]
 B=F.parent/'backend'
 origin='http://127.0.0.1:5173'; api=origin+'/portal-api'
+db_url = os.environ.get('PORTAL_DATABASE_URL', '')
+try:
+    target = urllib.parse.urlsplit(db_url)
+    valid_target = (target.scheme == 'mysql' and target.hostname in ('127.0.0.1','localhost','::1')
+                    and re.fullmatch(r'/vsph_portal_test_[a-z0-9_]+', target.path))
+except ValueError:
+    valid_target = False
+if not (os.environ.get('PORTAL_MODE') == 'local' and os.environ.get('PORTAL_PORT','8000') == '8000'
+        and db_url == os.environ.get('PORTAL_TEST_DATABASE_URL') and valid_target):
+    raise SystemExit('Use only an isolated local disposable DB.')
 pw=secrets.token_urlsafe(30); new=secrets.token_urlsafe(30)
 env={**os.environ,'PORTAL_TEST_PASSWORD':pw}; secret_values=[pw,new]
 shots=pathlib.Path(os.environ['PORTAL_SCREENSHOTS_DIR']) if os.environ.get('PORTAL_SCREENSHOTS_DIR') else pathlib.Path(tempfile.mkdtemp(prefix='vsph-synthetic-admin-'))
 shots.mkdir(exist_ok=True)
-url=urllib.parse.urlsplit(env['PORTAL_DATABASE_URL'])
-assert env.get('PORTAL_MODE')=='local' and env.get('PORTAL_PORT','8000')=='8000' and env['PORTAL_DATABASE_URL']==env['PORTAL_TEST_DATABASE_URL'] and url.scheme=='mysql' and url.hostname in ('127.0.0.1','localhost','::1') and re.fullmatch(r'/vsph_portal_test_[a-z0-9_]+',url.path), 'Use only an isolated local disposable DB.'
 subprocess.run(['npm','run','migrate'],cwd=B,env=env,check=True,stdout=subprocess.DEVNULL)
 subprocess.run(['node','tests/browser-fixtures.js'],cwd=B,env=env,check=True)
 with tempfile.TemporaryDirectory() as tmp:
     log=pathlib.Path(tmp)/'api.log'
     with log.open('wb') as file:
         a=subprocess.Popen(['node','src/server.js'],cwd=B,env=env,stdout=file,stderr=file)
-        v=subprocess.Popen(['npm','run','preview','--','--host','127.0.0.1','--port','5173','--strictPort'],cwd=F,env=env,stdout=subprocess.DEVNULL,stderr=subprocess.DEVNULL)
+        v=None
         try:
+            v=subprocess.Popen(preview_command(F,5173),cwd=F,env=env,stdout=subprocess.DEVNULL,stderr=subprocess.DEVNULL)
             for url in ('http://127.0.0.1:8000/portal-api/session',origin):
-                for _ in range(100):
-                    try: urllib.request.urlopen(url,timeout=1).close(); break
-                    except Exception: time.sleep(.2)
-                else: raise RuntimeError('listener unavailable')
+                wait_for_listener(url)
             with sync_playwright() as p:
                 b=p.chromium.launch(headless=True, **({'executable_path':os.environ['PLAYWRIGHT_CHROMIUM_EXECUTABLE']} if os.environ.get('PLAYWRIGHT_CHROMIUM_EXECUTABLE') else {}))
                 def context(**kwargs):
@@ -95,6 +126,8 @@ with tempfile.TemporaryDirectory() as tmp:
                 q.get_by_role('button',name='Add organization',exact=True).click();d=dialog()
                 d.get_by_label('Organization key').fill('synthetic-team');d.get_by_label('Organization name').fill('Synthetic Learning Team')
                 submit(d,'Add organization');d.wait_for(state='hidden');q.get_by_role('row',name=re.compile('Synthetic Learning Team')).wait_for()
+                counts=q.locator('table[data-record-table=organizations] :is(th,td):is(:nth-child(3),:nth-child(4))')
+                assert counts.count()>=4 and counts.evaluate_all('els=>els.every(e=>getComputedStyle(e).textAlign==="end" && getComputedStyle(e).fontVariantNumeric==="tabular-nums")')
                 org=next(x for x in snap()['organizations'] if x['key']=='synthetic-team')
                 org_mark=mark_signature(q.get_by_role('row',name=re.compile('Synthetic Learning Team')))
                 assert org_mark[0]==str((org['id']-1)%4)
@@ -132,8 +165,16 @@ with tempfile.TemporaryDirectory() as tmp:
                 q.get_by_role('button',name='Add app',exact=True).click();d=dialog()
                 d.get_by_label('App key').fill('synthetic-reports');print('FIELD app key',flush=True)
                 d.get_by_label('App name').fill('Synthetic Reporting');d.get_by_label('Description (optional)').fill('Internal reporting example')
+                progress=d.get_by_role('progressbar',name='Form progress')
+                def check_progress(expected):
+                    ratio=float(progress.get_attribute('aria-valuenow'))/float(progress.get_attribute('aria-valuemax'))
+                    assert ratio == expected
+                    # Check resulting geometry, including reduced-motion zero-duration mode.
+                    q.wait_for_function('(ratio)=>{const track=document.querySelector("dialog[open] [role=progressbar]");return track && Math.abs(track.firstElementChild.getBoundingClientRect().width/track.getBoundingClientRect().width-ratio)<.002}',arg=ratio)
+                check_progress(.5)
                 shot(q,'create-app-step-one.png')
                 submit(d,'Continue');d.get_by_label('Portal entry path').wait_for();assert not any(x['key']=='synthetic-reports' for x in snap()['apps'])
+                check_progress(1)
                 d.get_by_label('Portal entry path').fill('//unsafe.invalid/login')
                 submit(d,'Add app');d.get_by_text('Use a safe portal path',exact=False).wait_for()
                 d.get_by_role('button',name='Back',exact=True).click();assert d.get_by_label('App name').input_value()=='Synthetic Reporting'
@@ -160,6 +201,8 @@ with tempfile.TemporaryDirectory() as tmp:
                 assert not q.locator('.admin-status span').count()
                 assert not q.get_by_text('Create portal login credentials and manage account roles.',exact=True).count()
                 before_selection=snap()
+                result_count=q.locator('.admin-filter-count')
+                assert result_count.inner_text()=='4 users'
                 all_users=q.get_by_role('checkbox',name='Select all users',exact=True)
                 owner_checkbox=q.get_by_role('checkbox',name='Select portal-owner@example.invalid',exact=True)
                 owner_checkbox.check();assert all_users.evaluate('el=>el.indeterminate')
@@ -169,6 +212,7 @@ with tempfile.TemporaryDirectory() as tmp:
                 assert before_selection==snap()
                 q.get_by_role('searchbox',name='Search users').fill('portal-member')
                 assert q.locator('.admin-table-wrap tbody tr').count()==1
+                assert result_count.inner_text()=='1 of 4 users'
                 q.get_by_role('checkbox',name='Select all matching users').check()
                 assert q.get_by_role('checkbox',name='Select portal-member@example.invalid').is_checked()
                 q.get_by_role('button',name='Clear table search',exact=True).click()
@@ -188,6 +232,7 @@ with tempfile.TemporaryDirectory() as tmp:
                 q.get_by_role('button',name='Clear all',exact=True).click()
                 q.get_by_role('searchbox',name='Search users').fill('fictional-no-match')
                 q.get_by_role('heading',name='No matching results',exact=True).wait_for()
+                assert result_count.inner_text()=='0 of 4 users'
                 assert q.get_by_role('checkbox',name='Select all matching users').is_disabled()
                 assert not q.locator('.admin-list-empty').count()
                 q.get_by_role('button',name='Clear filters',exact=True).click()
@@ -328,6 +373,10 @@ with tempfile.TemporaryDirectory() as tmp:
                 mobile=context(viewport={'width':320,'height':740},has_touch=True,reduced_motion='reduce')
                 login(mobile,'portal-owner@example.invalid',pw);m=mobile.new_page();m.set_default_timeout(12000)
                 m.goto(origin+'/admin',wait_until='domcontentloaded');m.get_by_role('heading',name='Organizations',exact=True).wait_for();assert m.evaluate('document.documentElement.scrollWidth<=innerWidth')
+                assert m.locator('.admin-toolbar-search input').evaluate('el => parseFloat(getComputedStyle(el).fontSize) >= 16')
+                m.get_by_role('button',name='Filter',exact=True).click()
+                assert m.locator('.admin-filter-find input').evaluate('el => parseFloat(getComputedStyle(el).fontSize) >= 16')
+                m.keyboard.press('Escape')
                 m.get_by_role('button',name='Add organization').click();m.locator('dialog[open]').wait_for();m.keyboard.press('Escape');m.locator('dialog[open]').wait_for(state='hidden')
                 m.goto(origin+'/admin/users/'+str(usr['id']),wait_until='domcontentloaded');m.get_by_role('region',name='Account access').wait_for();assert m.evaluate('document.documentElement.scrollWidth<=innerWidth');shot(m,'mobile-access.png')
                 assert not errors, 'Browser errors detected';file.flush();assert all(s not in log.read_text(errors='replace') and all(s not in line for line in console) for s in secret_values)
@@ -346,7 +395,7 @@ with tempfile.TemporaryDirectory() as tmp:
                 print('PASS sibling admin navigation rechecks changed cookie actor and clears prior data',flush=True)
                 b.close()
         finally:
-            for proc in (v,a):
-                proc.terminate()
-                try:proc.wait(timeout=10)
-                except subprocess.TimeoutExpired:proc.kill();proc.wait()
+            try:
+                stop_process(v)
+            finally:
+                stop_process(a)

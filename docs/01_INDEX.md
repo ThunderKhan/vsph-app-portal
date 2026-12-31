@@ -34,3 +34,6 @@ Start with [AGENTS](../AGENTS.md), [STATE](../STATE.md) and [ENGINEERING](../ENG
 - [19_ACCOUNT_EMAIL_CONTRACT](19_ACCOUNT_EMAIL_CONTRACT.md) — current-user profile, invitation/password-reset/verified-email API, secure branded local/mock delivery boundary.
 
 - [20_IDENTITY_INTEGRATION_PROFILE_CONTRACT](20_IDENTITY_INTEGRATION_PROFILE_CONTRACT.md) — explicit CRM/LMS broker/native mapping, default VSPH registry, profile/settings/theme and joint verification.
+- [21_DUA_STUDIO_SKILL_AUDIT](21_DUA_STUDIO_SKILL_AUDIT.md) — sequential review of all 256 source skills, individual evidence and reconciled findings.
+
+Machine-readable schemas for the two read-only catalog responses: [catalog OpenAPI 3.1](catalog.openapi.yaml).

@@ -14,8 +14,32 @@ def profile_setup_smoke(context, page, origin, owner_id, restore_name=True):
     page.goto(origin+"/profile",wait_until="domcontentloaded")
     page.get_by_role("heading",name="Profile",exact=True).wait_for()
     assert page.get_by_role("region",name="Email address",exact=True).get_by_text(email,exact=True).is_visible()
+    identity = page.get_by_role("region",name="Email address",exact=True).get_by_text(email,exact=True)
+    assert identity.evaluate("el => getComputedStyle(el).fontSize === '16px'")
+    assert identity.evaluate("el => getComputedStyle(el).color === getComputedStyle(document.querySelector('.account-photo-copy h3')).color")
     assert page.get_by_role("button",name="Upload photo",exact=True).is_disabled()
     assert page.get_by_role("button",name="Change email",exact=True).is_disabled()
+    # Exercise local validation only. Override discovery, never send mail.
+    def enabled_mail_session(route):
+        route.fulfill(json={**original, "email_enabled": True})
+    page.route("**/portal-api/session", enabled_mail_session)
+    try:
+        page.reload(wait_until="domcontentloaded")
+        page.get_by_role("button",name="Change email",exact=True).click()
+        form = page.locator("#email-edit-section")
+        new_email = form.get_by_label("New email address")
+        current = form.get_by_label("Current password")
+        submit_email = form.get_by_role("button",name="Request email change")
+        for field in (new_email, current):
+            submit_email.click()
+            assert field.get_attribute("aria-invalid") == "true"
+            error_id = field.get_attribute("aria-describedby")
+            assert error_id and form.locator("#"+error_id).get_attribute("role") == "alert"
+            assert field.evaluate("el=>el===document.activeElement")
+            if field is new_email: new_email.fill("new-address@example.invalid")
+    finally:
+        page.unroute("**/portal-api/session", enabled_mail_session)
+        page.reload(wait_until="domcontentloaded")
     def set_name(next_name):
         page.get_by_label("Display name",exact=True).fill(next_name)
         page.get_by_role("button",name="Save changes",exact=True).click()
@@ -27,13 +51,26 @@ def profile_setup_smoke(context, page, origin, owner_id, restore_name=True):
     else: name=target
     page.goto(origin+"/settings",wait_until="domcontentloaded")
     page.get_by_role("heading",name="Appearance",exact=True).wait_for()
+    shortcuts=page.get_by_role("heading",name="Keyboard shortcuts",exact=True)
+    before_theme=shortcuts.bounding_box()["y"]
     page.get_by_role("radio",name="Dark",exact=True).check()
+    assert page.get_by_text("Dark theme saved.",exact=True).is_visible()
+    assert abs(shortcuts.bounding_box()["y"]-before_theme)<1
     page.wait_for_function("document.documentElement.dataset.theme==='dark'&&document.documentElement.style.colorScheme==='dark'")
     assert page.evaluate("localStorage.getItem('vsph-portal-theme')")=="dark"
     page.reload(wait_until="domcontentloaded")
     page.get_by_role("radio",name="Dark",exact=True).wait_for()
     assert page.get_by_role("radio",name="Dark",exact=True).is_checked()
     assert page.evaluate("document.documentElement.dataset.theme")=="dark"
+    # Shell accents, borders and typography must follow the selected theme.
+    def check_shell_tokens():
+        assert page.locator('.dashboard-shell').evaluate("""el => {
+            const css = getComputedStyle(el), value = token => css.getPropertyValue(token).trim();
+            return [['--dashboard-text','--ink'],['--dashboard-active','--tint'],
+                    ['--dashboard-border','--line'],['--dashboard-secondary','--muted']]
+                .every(([component, semantic]) => value(semantic) && value(component) === value(semantic));
+        }""")
+    check_shell_tokens()
     # Actual dark placeholder colors, including the admin filter search that
     # would otherwise inherit a low-contrast browser default.
     page.goto(origin+"/admin",wait_until="domcontentloaded")
@@ -43,8 +80,15 @@ def profile_setup_smoke(context, page, origin, owner_id, restore_name=True):
     if os.environ.get('PORTAL_SCREENSHOTS_DIR'):
         page.screenshot(path=str(Path(os.environ['PORTAL_SCREENSHOTS_DIR'])/'organizations-dark-final.png'),animations='disabled')
     page.goto(origin+"/settings",wait_until="domcontentloaded")
-    page.get_by_role("radio",name="Light",exact=True).check()
+    # Read in the same event turn so short color transitions cannot finish
+    # before the assertion. Hover and focus feedback still work after the swap.
+    assert page.get_by_role("radio",name="Light",exact=True).evaluate("""el => {
+        el.click();
+        return document.getAnimations().filter(a => a instanceof CSSTransition &&
+            /color/.test(a.transitionProperty)).length;
+    }""") == 0
     assert page.evaluate("document.documentElement.dataset.theme")=="light"
+    check_shell_tokens()
     page.get_by_role("radio",name="System",exact=True).check()
     page.emulate_media(color_scheme="dark")
     page.wait_for_function("document.documentElement.dataset.theme==='dark'")
@@ -64,5 +108,10 @@ def profile_setup_smoke(context, page, origin, owner_id, restore_name=True):
     mark=page.locator('.admin-organization-mark[data-brand-mark=vsph]')
     mark.wait_for()
     assert mark.get_attribute("src")=="/branding/vsph-mark.svg" and mark.get_attribute("aria-hidden")=="true"
+    page.goto(origin+"/admin/organizations/"+str(default["id"]),wait_until="domcontentloaded")
+    detail_mark=page.locator(".admin-detail-heading img[data-brand-mark=vsph]")
+    detail_mark.wait_for()
+    assert detail_mark.get_attribute("src")=="/branding/vsph-mark.svg"
+    page.goto(origin+"/admin",wait_until="domcontentloaded")
     print("PASS actual self-service profile name, local System/Light/Dark persistence and live media, disabled upload/email, native SSO fallback and durable VSPH branding without implicit grants",flush=True)
     return name

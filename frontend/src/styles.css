@@ -117,7 +117,12 @@ svg { width: 20px; height: 20px; flex: 0 0 auto; }
 form { display: grid; gap: 16px; }
 .form-field { display: grid; gap: 8px; }
 .form-field label { font-weight: 600; color: var(--ink); font-size: 13px; }
-.input-wrap { position: relative; }
+.input-wrap {
+  position: relative;
+  --field-action-size: 44px;
+  --field-action-inset: 4px;
+  --field-icon-size: 19px;
+}
 .input-wrap input {
   width: 100%;
   height: 56px;
@@ -138,16 +143,17 @@ form { display: grid; gap: 16px; }
 .field-error { color: var(--error); font-size: 13px; line-height: 1.45; margin: 0; }
 .input-wrap > svg, .password-toggle {
   position: absolute;
-  right: 13px;
+  /* Center the passive glyph on the same axis as the actionable reveal. */
+  right: calc(var(--field-action-inset) + (var(--field-action-size) - var(--field-icon-size)) / 2);
   top: 50%;
   transform: translateY(-50%);
   color: var(--muted);
   pointer-events: none;
 }
 .password-toggle {
-  width: 44px;
-  height: 44px;
-  right: 4px;
+  width: var(--field-action-size);
+  height: var(--field-action-size);
+  right: var(--field-action-inset);
   border: 0;
   background: transparent;
   display: grid;
@@ -157,7 +163,7 @@ form { display: grid; gap: 16px; }
   border-radius: var(--round-radius);
 }
 .password-toggle:hover { color: var(--vsph-navy); background: var(--surface); }
-.password-toggle svg, .input-wrap > svg { width: 19px; height: 19px; }
+.password-toggle svg, .input-wrap > svg { width: var(--field-icon-size); height: var(--field-icon-size); }
 /* BounceCheckbox reference: 200ms check/fill, spring-like swell and press.
    The native input remains accessible; decoration never changes label text. */
 .remember-option {
@@ -382,3 +388,10 @@ form { display: grid; gap: 16px; }
 .secondary-action:hover:not(:disabled) { background: var(--tint); }
 .text-action { background: transparent; padding: 0; border: 0; text-decoration: underline; text-underline-offset: 3px; font-weight: 600; }
 .remember-option:has(input:disabled) { cursor: default; }
+
+/* Stop a finished wheel or touch scroll from moving the page behind a panel.
+   Keep nested option lists free to scroll their parent dialog. */
+.dashboard-nav-scroll,
+.dashboard-search-results,
+.admin-dialog,
+.admin-filter-popover { overscroll-behavior-y: contain; }

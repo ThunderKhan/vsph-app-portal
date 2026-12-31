@@ -1,4 +1,7 @@
 """Hosted Docker acceptance. NEVER run against an existing portal database."""
+if not __debug__:
+    raise SystemExit("This verification requires Python assertions; run without -O or PYTHONOPTIMIZE.")
+
 import json
 import http.client
 import os
@@ -99,6 +102,9 @@ def test_header_limits():
     for header in (medium, near):
         with urllib.request.urlopen(urllib.request.Request(ORIGIN + "/login", headers={"Cookie": header}), timeout=5) as response:
             assert response.status == 200
+            assert response.headers["X-Frame-Options"] == "DENY"
+            assert response.headers["Referrer-Policy"] == "no-referrer"
+            assert response.headers["X-Content-Type-Options"] == "nosniff"
         with urllib.request.urlopen(urllib.request.Request(API + "/session", headers={"Cookie": header}), timeout=5) as response:
             assert response.status == 200 and json.load(response)["authenticated"] is False
     for path in (ORIGIN + "/login", API + "/session"):

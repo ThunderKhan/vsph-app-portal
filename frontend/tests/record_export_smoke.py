@@ -22,10 +22,14 @@ def record_export_browser_smoke(context, page, origin, owner_id):
         assert response.status == 201, (path, response.status)
         return response.json()
     create("/organizations", {"name": "Export Check Alpha", "key": "export-check-alpha"})
-    create("/organizations", {"name": "=Export Check β", "key": "export-check-beta"})
+    beta_org = create("/organizations", {"name": "=Export Check β", "key": "export-check-beta"})
     create("/organizations", {"name": "Unrelated Export Fixture", "key": "export-unrelated"})
     create("/apps", {"name": "Export Check App", "key": "export-check-app", "description": "Résumé", "launch_path": "/export-check-app/login"})
     created = create("/users", {"email": "export-check@example.invalid", "display_name": "Export Check User", "role": "user"})
+    beta_id = beta_org["organization"]["id"]
+    for link in (f"members/{created['user']['id']}", "apps/export-check-app"):
+        linked = context.request.put(f"{api}/manage/organizations/{beta_id}/{link}", headers={"Origin": origin, "X-CSRFToken": token})
+        assert linked.status == 204
     canary = created["temporary_password"]
     snapshot = context.request.get(api + "/manage").json()
     assert snapshot["user_id"] == owner_id
@@ -62,6 +66,7 @@ def record_export_browser_smoke(context, page, origin, owner_id):
     assert payload["resource"] == "organizations" and payload["scope"] == "selected" and payload["count"] == 1
     assert set(payload["records"][0]) == {"name", "key", "members", "available_apps", "status", "created_at", "updated_at"}
     assert payload["records"][0]["name"] == "=Export Check β" and payload["records"][0]["key"] == "export-check-beta"
+    assert payload["records"][0]["members"] == 1 and payload["records"][0]["available_apps"] == 1
     rows = list(csv.DictReader(io.StringIO(download("organizations", "1 selected organization", "Download CSV"))))
     assert len(rows) == 1 and rows[0]["Organization"] == "'=Export Check β"
     menu("organizations", "1 selected organization").get_by_role("menuitem", name="Copy selected").click()
@@ -74,6 +79,8 @@ def record_export_browser_smoke(context, page, origin, owner_id):
     page.get_by_role("checkbox", name="Select all matching organizations").check()
     selected = json.loads(download("organizations", "2 selected organizations", "Download JSON"))
     assert selected["count"] == 2 and selected["scope"] == "selected" and {x["key"] for x in selected["records"]} == {"export-check-alpha", "export-check-beta"}
+    alpha_row = next(item for item in selected["records"] if item["key"] == "export-check-alpha")
+    assert alpha_row["members"] == 0 and alpha_row["available_apps"] == 0
     # Print only the selected matching table, not the administration shell.
     page.evaluate("()=>{window.__recordPrint=window.print;window.__recordPrinted=false;window.print=()=>{window.__recordPrinted=true}}")
     menu("organizations", "2 selected organizations").get_by_role("menuitem", name="Print / Save as PDF").click()

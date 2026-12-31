@@ -27,7 +27,7 @@ function AccountIdentity({user,children}: {user:ManagedUser;children:ReactNode})
   return <div className="admin-identity admin-account-identity"><AccountAvatar userId={user.id}/><div className="admin-identity-text">{children}</div></div>
 }
 function OrganizationIdentity({org,children}: {org:Organization;children:ReactNode}) {
-  return <div className="admin-identity admin-organization-identity"><OrganizationMark organizationId={org.id} brandMark={org.brand_mark}/><div className="admin-identity-text">{children}</div></div>
+  return <div className="admin-identity admin-organization-identity"><OrganizationMark organization={org}/><div className="admin-identity-text">{children}</div></div>
 }
 
 function AdminLink({target,navigate,children}: {target:AdminRoute;navigate:(route:AdminRoute)=>void;children:ReactNode}) {
@@ -213,7 +213,7 @@ function EntityCreate({kind,busy,error,close,run,emailEnabled}: {kind:EntityForm
   return <Dialog title={title} busy={busy} close={close}><form className="admin-dialog-form admin-creation-form" ref={formRef} onSubmit={submit} noValidate>
     {steps.length>1&&<div className="admin-step-progress">
       <div className="admin-step-caption"><span>Step {step+1} of {steps.length}</span><span>{steps[step]}</span></div>
-      <div className="admin-step-track" role="progressbar" aria-label="Form progress" aria-valuemin={0} aria-valuemax={steps.length} aria-valuenow={step+1} aria-valuetext={`Step ${step+1} of ${steps.length}`}><span style={{width:`${(step+1)/steps.length*100}%`}}/></div>
+      <div className="admin-step-track" role="progressbar" aria-label="Form progress" aria-valuemin={0} aria-valuemax={steps.length} aria-valuenow={step+1} aria-valuetext={`Step ${step+1} of ${steps.length}`}><span style={{transform:`scaleX(${(step+1)/steps.length})`}}/></div>
       <ol className="admin-step-markers">{steps.map((label,index)=><li key={label}><button type="button" disabled={busy||index>=step} aria-current={index===step?'step':undefined} aria-label={`Step ${index+1}: ${label}`} data-state={index<step?'complete':index===step?'current':'upcoming'} onClick={()=>goStep(index)}><span>{index<step?<CheckIcon size={14} aria-hidden="true"/>:index+1}</span>{label}</button></li>)}</ol>
       <p className="admin-sr-only" aria-live="polite">Step {step+1} of {steps.length}: {steps[step]}</p>
     </div>}

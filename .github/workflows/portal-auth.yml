@@ -1,7 +1,8 @@
 name: Portal auth checks
 on:
+  workflow_dispatch:
   push:
-    branches: ['feat/portal-auth-crm']
+    branches: ['feat/portal-auth-crm', 'feat/portal-compose']
   pull_request:
     paths: ['backend/**', 'frontend/**', '.github/workflows/portal-auth.yml']
 permissions:
@@ -59,10 +60,14 @@ jobs:
         run: |
           npm ci
           npm run build
+          node --test tests/record-routes.test.mjs
       - name: Install browser test dependencies
         run: |
-          python -m pip install playwright==1.62.0
+          python -m pip install -r frontend/tests/requirements.txt
+          python scripts/test-verification-mode.py
+          (cd frontend/tests && python -m unittest test_browser_process.py test_admin_browser_guard.py)
           python -m playwright install --with-deps chromium
+          python frontend/tests/deferred_pages_smoke.py
       - name: Actual browser using real portal backend
         shell: bash
         run: |

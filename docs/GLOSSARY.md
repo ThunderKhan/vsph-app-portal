@@ -1,12 +1,14 @@
 # Glossary
 
-- **Portal:** VSPH-authenticated launcher, not CRM/LMS or product SSO.
+- **Portal:** VSPH’s authenticated app launcher. A launch opens the product’s own sign-in by default; an explicitly connected product can use the portal SSO bridge. The product remains responsible for its own permissions.
 - **Preview:** isolated non-authenticating demo without real accounts, grants, credential persistence or production data.
 - **Application grant:** explicit trusted eligibility for an app; direct user/app or organization-scoped with current membership and availability.
 - **Organization:** portal-only member/app availability grouping; neither implicit access nor a product tenant.
+- **Organization membership:** a link between a portal account and an organization. It does not by itself grant access to an app.
+- **App availability:** a link between a portal organization and an app. Making an app available does not grant it to every member.
 - **Temporary password:** generated credential disclosed once at account creation, accepted only for restricted password-change flow until replaced; not an email or single-use OTP.
 - **Product authorization:** CRM/LMS independently validates access.
-- **Launch destination:** validated registered same-origin login path, fixed CRM/LMS built-ins.
+- **Launch destination:** the verified same-origin address used to enter a registered app. Native sign-in and an explicitly configured SSO handoff are distinct launch modes.
 - **TCT:** local one-ticket/one-PR slice tracker.
 
 - **Superadmin:** fully activated account with portal management privileges and access to enabled registered apps; not product superadmin access.

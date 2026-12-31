@@ -14,7 +14,7 @@
 .account-form-actions { display:flex;justify-content:flex-end;gap:10px;flex-wrap:wrap;padding-top:16px;border-top:1px solid var(--line);margin-top:8px; }
 .account-section-heading { display:flex;align-items:center;justify-content:space-between;flex-wrap:wrap;gap:10px; }
 .account-section-heading h2 { margin:0; }
-.account-detail-value { display:block;font-size:16px;color:var(--ink);overflow-wrap:anywhere; }
+.account-panel .account-detail-value { display:block;font-size:16px;color:var(--ink);overflow-wrap:anywhere; }
 .account-inline-form { display:grid;gap:16px;margin-top:18px;padding-top:18px;border-top:1px solid var(--line); }
 .account-inline-form .admin-field { max-width:540px; }
 .account-panel .account-status { margin-top:10px; color:var(--vsph-navy);background:var(--tint);padding:10px 12px;border-radius:6px; }
@@ -39,7 +39,6 @@
 
 .account-panel .account-section-heading + p { margin-top:12px; }
 .account-panel .account-section-heading + p + p { margin-top:6px; }
-.account-panel .account-detail-value { font-size:16px;color:var(--ink); }
 .account-launch-options { display:grid;gap:8px;min-width:0;margin:0;padding:0;border:0;max-height:min(320px,42svh);overflow:auto; }
 .account-launch-options .theme-option { overflow-wrap:anywhere; }
 .account-launch-options input { flex:0 0 16px; }
@@ -49,3 +48,12 @@
 .admin-invite-options { min-width:0;display:grid;gap:8px;margin:14px 0 0;padding:0;border:0; }
 .admin-invite-options legend { font-size:14px;font-weight:600;margin-bottom:8px;color:var(--ink); }
 .admin-invitation-action { display:flex;align-items:center;justify-content:space-between;flex-wrap:wrap;gap:12px;margin:12px 0 16px;padding:12px;border:1px solid var(--line);border-radius:8px; }
+
+/* Keep translated or enlarged action labels inside narrow portal panels. */
+.account-panel :is(.admin-primary,.admin-secondary,.admin-danger),
+.admin-list-empty .admin-primary {
+  max-inline-size:100%;
+  white-space:normal;
+  overflow-wrap:anywhere;
+}
+.account-panel form { min-inline-size:0; }

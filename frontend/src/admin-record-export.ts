@@ -27,6 +27,12 @@ export function recordExportScopeLabel(data:RecordExport):string{
   return data.scope==='all'?`All ${data.resource} (${data.count})`:`${data.count} ${data.scope==='selected'?'selected':'matching'} ${recordNoun(data)}`
 }
 
+function countsByOrganization(links:ReadonlyArray<{organization_id:number}>):Map<number,number>{
+  const counts=new Map<number,number>()
+  for(const {organization_id} of links)counts.set(organization_id,(counts.get(organization_id)??0)+1)
+  return counts
+}
+
 // Match the table's exact query/filter model, and build only explicit
 // visible fields and nullable record timestamps. Never serialize ManagementSnapshot.
 export function buildRecordExport(snapshot:ManagementSnapshot,route:AdminSectionRoute,view:AdminFilterView,selectedKeys:ReadonlySet<string>):RecordExportSnapshot{
@@ -35,12 +41,14 @@ export function buildRecordExport(snapshot:ManagementSnapshot,route:AdminSection
   const scope:RecordExportScope=selectedKeys.size?'selected':view.query.trim()||view.filters.length?'filtered':'all'
   let resource:Resource,records:ExportRecord[]
   switch(route){
-    case '/admin':
+    case '/admin': {
       resource='organizations'
+      const members=countsByOrganization(snapshot.memberships),availableApps=countsByOrganization(snapshot.organization_apps)
       records=snapshot.organizations.filter(o=>visible.has(String(o.id))&&keys.has(String(o.id))).map(o=>({
-        name:o.name,key:o.key,members:snapshot.memberships.filter(m=>m.organization_id===o.id).length,
-        available_apps:snapshot.organization_apps.filter(a=>a.organization_id===o.id).length,status:o.enabled?'Active':'Disabled',created_at:o.created_at,updated_at:o.updated_at
+        name:o.name,key:o.key,members:members.get(o.id)??0,
+        available_apps:availableApps.get(o.id)??0,status:o.enabled?'Active':'Disabled',created_at:o.created_at,updated_at:o.updated_at
       }));break
+    }
     case '/admin/applications':
       resource='applications'
       records=snapshot.apps.filter(a=>visible.has(a.key)&&keys.has(a.key)).map(a=>({

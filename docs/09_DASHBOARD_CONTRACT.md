@@ -36,3 +36,10 @@ See [TCT-005](tickets/TCT-005-authenticated-dashboard.md), [auth/access](08_AUTH
 TCT-006 retains genuine launch history and actor-bound responses while evaluating explicit direct or organization-scoped grants against the current enabled app/organization and member/app availability. The launcher never displays organization membership as automatic access or a product tenant.
 
 TCT-012 preserves existing portal catalog/history but conditionally selects a real authorized organization binding per configured CRM/LMS launch. `GET /portal-api/apps/:key/launch-contexts` reads actor-bound allowed context names/IDs; POST no body for native/unique SSO or strict selected `{organization_id}` for several. Missing/ambiguous/denied context does not count. Native fixed paths remain when disabled; configured fixed SSO start never contains native identity or credentials. No general tenant switcher or fabricated usage. Profile and appearance route refinements, actual account APIs and dark states follow [integration contract](20_IDENTITY_INTEGRATION_PROFILE_CONTRACT.md).
+
+### Type and spacing checks for new dashboard surfaces
+
+- Inherit the portal font stack (Inter, then Arial, then sans-serif). Do not add a network font merely to style an authenticated screen.
+- For dashboard body copy use `--dashboard-font`; use `--dashboard-title` for section headings. Keep dense table labels and keycaps at their existing component sizes. On touch screens, check text-entry fields at 16px or larger.
+- Use `--dashboard-gap` inside groups and `--dashboard-section-gap` between sections. Keep the independent sidebar geometry tokens so collapsing navigation does not reposition the General icons.
+- Check a long account name and a long app description at narrow and desktop widths. Keep identity text reachable and allow descriptions to wrap instead of widening the document. Use tabular numerals for comparable timestamps and counts.

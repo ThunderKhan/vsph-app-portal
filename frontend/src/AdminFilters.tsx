@@ -147,12 +147,14 @@ export default function AdminFilterToolbar({model,view,change,resultCount}: {mod
     event.preventDefault();options[next]?.focus()
   }
   const active=popover?.kind==='editor'?fields.get(popover.draft.field):null
+  const scoped=view.filters.length>0||normalize(view.query)!==''
+  const countLabel=scoped?`${resultCount} of ${model.records.length}`:String(model.records.length)
   const availableFields=model.facets.filter(f=>normalize(f.label).includes(normalize(find)))
   return <div className="admin-filter-toolbar" ref={root} onBlurCapture={event=>{if(popover&&event.relatedTarget instanceof Node&&!root.current?.contains(event.relatedTarget))close(false)}}>
     <div className="admin-toolbar-top">
       <div className="admin-toolbar-search"><MagnifyingGlassIcon size={17} aria-hidden="true"/><input type="search" autoComplete="off" spellCheck={false} aria-label={`Search ${model.noun}`} placeholder={`Search ${model.noun}…`} value={view.query} onChange={event=>change({...view,query:event.target.value})}/>{view.query&&<button type="button" className="admin-search-clear" aria-label="Clear table search" onClick={()=>{change({...view,query:''});root.current?.querySelector<HTMLInputElement>('input[type=search]')?.focus()}}><XIcon size={16} aria-hidden="true"/></button>}</div>
       <button ref={filterButton} className="admin-filter-button" type="button" aria-haspopup="dialog" aria-controls={popover?panelId:undefined} aria-expanded={Boolean(popover)} onClick={event=>openFields(event.currentTarget)}><FunnelSimpleIcon size={17} aria-hidden="true"/>Filter</button>
-      <span className="admin-filter-count" role="status" aria-live="polite">{resultCount} of {model.records.length} {model.records.length===1?model.noun.slice(0,-1):model.noun}</span>
+      <span className="admin-filter-count" role="status" aria-live="polite">{countLabel} {model.records.length===1?model.noun.slice(0,-1):model.noun}</span>
     </div>
     {view.filters.length>0&&<div className="admin-filter-tokens" role="group" aria-label="Active filters">
       {view.filters.length>1&&<button type="button" className="admin-filter-logic" aria-label={`Match ${view.logic==='and'?'all':'any'} filters; switch to ${view.logic==='and'?'OR':'AND'}`} onClick={()=>change({...view,logic:view.logic==='and'?'or':'and'})}>{view.logic==='and'?'AND':'OR'}</button>}

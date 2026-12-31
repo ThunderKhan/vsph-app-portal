@@ -9,7 +9,7 @@ import { registerManagement } from "./management.js";
 import { accountMailer } from "./account-email.js";
 import { registerAccountActions,clearAccountLinks } from "./account-actions.js";
 import { sessionUser,strongPassword,serializable } from "./management-policy.js";
-import { launchPathFor } from "./registry.js";
+import { verifyPortalSchema } from "./readiness.js";
 import {registerSso,launchContexts,resolveSsoLaunch,validSsoOrgId} from "./sso.js";
 import {
   randomToken, validToken, sessionDigest, normalizeEmail, validEmail, verifyPassword, hashPassword,
@@ -225,6 +225,7 @@ export function createApp(db, config = serverConfig(), {emailTransport}={}) {
   // Never log raw payloads, framework error objects, cookies, or DB URLs.
   app.use((err,req,res,next)=>{
     if (res.headersSent) return next(err);
+    if (err.type==="charset.unsupported" || err.type==="encoding.unsupported") return error(res,415,"invalid_request");
     if (err.type==="entity.too.large") return error(res,413,"invalid_request");
     if (err.type==="entity.parse.failed" || err.status===400) return error(res,400,"invalid_request");
     return error(res,503,"unavailable");
@@ -236,26 +237,7 @@ async function start() {
   const config=serverConfig();
   const db=connectDatabase();
   try {
-    // Verify expected migrated tables rather than auto-migrate on boot.
-    await db.user.findFirst({select:{displayName:true,mustChangePassword:true,createdAt:true,updatedAt:true}});
-    const known=await db.application.findMany({where:{key:{in:["crm","lms"]}}});
-    if(known.length!==2||!known.every(launchPathFor))throw new Error("Incomplete registry");
-    await db.session.count();
-    await db.loginWindow.count();
-    await db.grant.count();
-    await db.appVisit.count();
-    await db.organization.findFirst({select:{createdAt:true,updatedAt:true,brandMark:true}});
-    await db.organizationMembership.count();
-    await db.organizationApplication.count();
-    await db.organizationGrant.count();
-    await db.auditSequence.findUniqueOrThrow({where:{id:1}});
-    await db.auditEvent.findFirst();
-    await db.ssoClient.findFirst();
-    await db.ssoSubject.findFirst();
-    await db.ssoBinding.findFirst();
-    await db.ssoCode.count();
-    await db.ssoToken.count();
-    await db.accountActionToken.findFirst({select:{digest:true}});
+    await verifyPortalSchema(db);
     const server=createApp(db,config).listen(config.port,config.bindHost,
       ()=>console.log(`Portal API listening on port ${config.port}.`));
     server.on("error",async()=>{console.error("Portal listener unavailable."); await db.$disconnect(); process.exit(1);});

@@ -19,7 +19,13 @@ Run the **standalone VSPH App Portal** from the repository root with Docker Desk
    docker compose up --build -d
    ~~~
 
-   Open [http://localhost:5173/login](http://localhost:5173/login) and sign in using the email and password chosen in step 2. Initial build and MariaDB initialization can take several minutes. Check progress with `docker compose ps -a`: `db`, `backend` and `frontend` should be healthy, and `provision` should have exited successfully (0). An exited provision job is expected, not an error.
+   The first build can take several minutes. To check whether the portal is ready, run:
+
+   ~~~powershell
+   docker compose ps -a
+   ~~~
+
+   Look for `healthy` next to `db`, `backend` and `frontend`. The `provision` job runs once, so `Exited (0)` means it succeeded. Open the [local portal sign-in page](http://localhost:5173/login) and use the email and password you chose in step 2.
 
 For every subsequent start, use **only** `docker compose up --build -d` from the root. There is no need to install/run local Node, npm or Prisma or open separate frontend/backend terminals. If the database already contains any accounts, bootstrap leaves all roles and passwords unchanged. Editing bootstrap email/password in `.env` will not reset an existing account.
 

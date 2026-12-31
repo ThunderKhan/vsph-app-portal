@@ -1,4 +1,4 @@
-import { useCallback, useEffect, useId, useLayoutEffect, useRef, useState, type FormEvent, type KeyboardEvent, type MouseEvent, type ReactNode, type RefObject } from 'react'
+import { lazy, useCallback, useEffect, useId, useLayoutEffect, useRef, useState, type FormEvent, type KeyboardEvent, type MouseEvent, type ReactNode, type RefObject } from 'react'
 import { getApps, getFrequentApps, getLaunchContexts, getSession, isExpired, launchApp, PortalActorMismatchError, PortalApiError, signOut } from './portal-api'
 import type { AuthenticatedSession, FrequentApp, LaunchContext, PortalApp, PortalSession, SignInResult } from './portal-api'
 import { AUDIT_LOG_PATH, adminSectionRoute, isAdminRoute, type DashboardRoute } from './portal-routes'
@@ -16,11 +16,13 @@ import { XIcon } from '@phosphor-icons/react/X'
 import { GearSixIcon } from '@phosphor-icons/react/GearSix'
 import { ShieldCheckIcon } from '@phosphor-icons/react/ShieldCheck'
 import { ListChecksIcon } from '@phosphor-icons/react/ListChecks'
-import Administration from './Administration'
-import AuditLog from './AuditLog'
+import DeferredPage from './DeferredPage'
 import AccountAvatar from './SharedAccountAvatar'
 import {ProfilePage,SettingsPage} from './AccountPages'
 import LaunchContextDialog from './LaunchContextDialog'
+
+const Administration = lazy(() => import('./Administration'))
+const AuditLog = lazy(() => import('./AuditLog'))
 
 // Official local Phosphor 2.1.10 (MIT). Direct imports keep the rest of
 // its icon catalogue out of the bundle. All icons inherit the existing
@@ -164,7 +166,7 @@ function AppSearch({ query, setQuery, matches, catalogKind, busy, showAll, launc
     </span></div>
     <span className="dashboard-sr-only" role="status" aria-live="polite" aria-atomic="true">{searchStatus}</span>
     {visible && <div id="app-search-results" className="dashboard-popover dashboard-search-results" aria-label="Search results">
-      {catalogKind === 'loading' ? <p>Loading your apps…</p> : catalogKind === 'error' ? <div className="dashboard-search-recovery"><p>Couldn’t load your apps.</p><button type="button" onClick={retry}>Try again</button></div> : matches.length === 0 ? <p>No matching apps.</p> : <ul>{matches.map(app => <li key={app.key}>
+      {catalogKind === 'loading' ? <p>Loading your apps…</p> : catalogKind === 'error' ? <div className="dashboard-search-recovery"><p>Couldn’t load your apps.</p><button type="button" onClick={retry}>Reload apps</button></div> : matches.length === 0 ? <p>No matching apps.</p> : <ul>{matches.map(app => <li key={app.key}>
         <button type="button" disabled={busy} onClick={() => { setOpen(false); launch(app.key) }}><AppMark app={app} /><span>{app.name}</span><Icon name="arrow" /></button>
       </li>)}</ul>}
     </div>}
@@ -402,15 +404,15 @@ export default function Dashboard({ session, route, onNavigate, refreshSession, 
   const isBusy = busy !== null||launchChoice!==null
   const launchStatus = busy && busy !== 'logout' ? `Opening ${authorized.find(app => app.key === busy)?.name ?? 'app'}…` : ''
   function historyBody(items: FrequentApp[]) {
-    if (catalog.kind === 'error') return <div className="dashboard-empty" role="alert">Couldn’t load your activity. <button className="text-action" type="button" onClick={reload}>Try again</button></div>
+    if (catalog.kind === 'error') return <div className="dashboard-empty" role="alert">Couldn’t load your activity. <button className="text-action" type="button" onClick={reload}>Reload activity</button></div>
     if (!history || catalog.kind !== 'ready') return <p className="dashboard-empty" role="status">Loading your activity…</p>
-    if (history.kind === 'error') return <div className="dashboard-empty" role="alert">Couldn’t load your activity. <button className="text-action" type="button" onClick={reload}>Try again</button></div>
+    if (history.kind === 'error') return <div className="dashboard-empty" role="alert">Couldn’t load your activity. <button className="text-action" type="button" onClick={reload}>Reload activity</button></div>
     if (!items.length) return <p className="dashboard-empty">Apps you open through this portal will appear here.</p>
     return <div className="dashboard-history-grid">{items.map(app => <HistoryCard key={app.key} app={app} busy={isBusy} launch={key => void launch(key)} />)}</div>
   }
   function appBody(items: PortalApp[], searched = false) {
     if (catalog.kind === 'loading') return <p className="dashboard-empty" role="status">Loading your apps…</p>
-    if (catalog.kind === 'error') return <div className="dashboard-empty" role="alert">Couldn’t load your apps. <button className="text-action" type="button" onClick={reload}>Try again</button></div>
+    if (catalog.kind === 'error') return <div className="dashboard-empty" role="alert">Couldn’t load your apps. <button className="text-action" type="button" onClick={reload}>Reload apps</button></div>
     if (!items.length) return <p className="dashboard-empty">{searched ? 'No matching apps.' : 'No apps are available to this account. Contact your organization’s administrator if you need access.'}</p>
     return <div className="dashboard-app-grid">{items.map(app => <AppCard key={app.key} app={app} busy={isBusy} active={busy === app.key} launch={key => void launch(key)} />)}</div>
   }
@@ -460,7 +462,7 @@ export default function Dashboard({ session, route, onNavigate, refreshSession, 
         <Welcome go={() => go('/apps')} />
         <section className="dashboard-section" aria-label="Your apps"><SectionHeader title="Your apps"><a className="dashboard-show-all" href="/apps" onClick={event => localNavigation(event, () => go('/apps'))}>Show all <span className="dashboard-show-all-icon"><Icon name="chevron" /></span></a></SectionHeader>{appBody(authorized)}</section>
         <section className="dashboard-section" aria-label="Frequently visited"><SectionHeader title="Frequently visited" />{historyBody(history?.kind === 'ready' ? history.apps : [])}</section>
-      </> : route === '/apps' ? <section className="dashboard-page" aria-labelledby="all-apps-heading"><h1 id="all-apps-heading">All apps</h1><div className="dashboard-filter-bar"><p className="dashboard-page-description">{query.trim() ? `Results for “${query.trim()}”` : 'Choose an app to open it.'}</p>{query.trim() && <button type="button" className="text-action" onClick={() => { setQuery(''); setFocusRevision(value => value + 1) }}>Clear search</button>}</div>{appBody(matches, Boolean(query.trim()))}</section> : route === '/recent' ? <section className="dashboard-page" aria-labelledby="recent-heading"><h1 id="recent-heading">Recent</h1><p className="dashboard-page-description">Apps you have opened through this portal, most recent first.</p>{historyBody(recent)}</section> : route === '/settings' ? <SettingsPage searchModifier={searchModifier} /> : route===AUDIT_LOG_PATH && session.user.role==='superadmin' ? <AuditLog session={session} refreshSession={refreshSession}/> : isAdminRoute(route) && session.user.role==='superadmin' ? <Administration session={session} route={route} navigate={go} refreshSession={refreshSession} reloadCatalog={reload} /> : <ProfilePage session={session} onSaveName={onSaveName} onChangePassword={onChangePassword} onEmailChange={onEmailChange}/>)}
+      </> : route === '/apps' ? <section className="dashboard-page" aria-labelledby="all-apps-heading"><h1 id="all-apps-heading">All apps</h1>{query.trim() && <div className="dashboard-filter-bar"><p className="dashboard-page-description">Results for “{query.trim()}”</p><button type="button" className="text-action" onClick={() => { setQuery(''); setFocusRevision(value => value + 1) }}>Clear search</button></div>}{appBody(matches, Boolean(query.trim()))}</section> : route === '/recent' ? <section className="dashboard-page" aria-labelledby="recent-heading"><h1 id="recent-heading">Recent</h1><p className="dashboard-page-description">Apps you have opened through this portal, most recent first.</p>{historyBody(recent)}</section> : route === '/settings' ? <SettingsPage searchModifier={searchModifier} /> : route===AUDIT_LOG_PATH && session.user.role==='superadmin' ? <DeferredPage key="audit" label="audit log"><AuditLog session={session} refreshSession={refreshSession}/></DeferredPage> : isAdminRoute(route) && session.user.role==='superadmin' ? <DeferredPage key="administration" label="administration"><Administration session={session} route={route} navigate={go} refreshSession={refreshSession} reloadCatalog={reload} /></DeferredPage> : <ProfilePage session={session} onSaveName={onSaveName} onChangePassword={onChangePassword} onEmailChange={onEmailChange}/>)}
     </main>
     {launchChoice&&<LaunchContextDialog appName={launchChoice.name} contexts={launchChoice.contexts} returnFocus={launchTrigger.current} onClose={()=>setLaunchChoice(null)} onChoose={id=>void launch(launchChoice.key,id)}/>}
   </div>
