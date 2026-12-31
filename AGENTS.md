@@ -17,7 +17,8 @@ An authenticated application launcher distinct from the VSPH CRM and LMS. Do not
 | Scope/product | [MVP](docs/02_MVP.md), [PRD](docs/03_PRD.md), [decisions](docs/14_DECISIONS.md) |
 | Architecture/API | [TRD](docs/04_TRD.md), [architecture](docs/05_architecture.md) |
 | UI/visual review | [Design system](DESIGN.md), [UX](docs/06_design.md), actual components/tokens |
-| Identity/app authorization | [Security](docs/12_SECURITY.md), [TRD](docs/04_TRD.md), [decisions](docs/14_DECISIONS.md) |
+| Identity/app authorization | [Authentication and grants](docs/08_AUTH_ACCESS_CONTRACT.md), [organization-scoped product launch and SSO](docs/20_IDENTITY_INTEGRATION_PROFILE_CONTRACT.md), [security](docs/12_SECURITY.md) |
+| Account invitations/password recovery | [Account email contract](docs/19_ACCOUNT_EMAIL_CONTRACT.md) |
 | Test/release | [Evaluation](docs/11_EVALUATION.md), [operations](docs/13_OPERATIONS.md), affected ticket |
 | Planning/handoff | [TCT tracker](docs/tickets/README.md), [parallel rules](docs/tickets/PARALLEL.md), [STATE](STATE.md) |
 

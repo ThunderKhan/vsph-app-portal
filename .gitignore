@@ -1,0 +1,5 @@
+# Local Compose credentials and backups must never enter Git.
+.env
+.env.*
+!.env.example
+local-backups/

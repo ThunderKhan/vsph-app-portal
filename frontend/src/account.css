@@ -1,0 +1,73 @@
+/* Compact existing portal visual system, applied to actual account settings. */
+.account-page { max-width:800px;min-width:0; }
+.account-panel { margin-top:24px;border:1px solid var(--dashboard-border,var(--line));border-radius:10px;padding:clamp(16px,1.6vw,24px);background:var(--vsph-white);min-width:0; }
+.account-panel h2 { margin:0 0 16px;color:var(--vsph-navy);font-size:var(--dashboard-title,20px); }
+.account-panel h3 { font-size:15px;margin:0 0 5px;color:var(--ink); }
+.account-panel p { margin:0;color:var(--muted);font-size:14px;line-height:1.5;overflow-wrap:anywhere; }
+.account-fields { display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:18px; }
+.account-fields .admin-field { min-width:0; }
+.account-panel .admin-field input { max-width:100%; }
+.account-photo { display:flex;align-items:center;flex-wrap:wrap;gap:16px;margin-bottom:22px;padding-bottom:22px;border-bottom:1px solid var(--line); }
+.account-photo .account-avatar { width:72px;height:72px;flex:0 0 72px; }
+.account-photo-copy { flex:1 1 150px;min-width:0; }
+.account-photo button { flex:0 0 auto; }
+.account-form-actions { display:flex;justify-content:flex-end;gap:10px;flex-wrap:wrap;padding-top:16px;border-top:1px solid var(--line);margin-top:8px; }
+.account-section-heading { display:flex;align-items:center;justify-content:space-between;flex-wrap:wrap;gap:10px; }
+.account-section-heading h2 { margin:0; }
+.account-panel .account-detail-value { display:block;font-size:16px;color:var(--ink);overflow-wrap:anywhere; }
+.account-inline-form { display:grid;gap:16px;margin-top:18px;padding-top:18px;border-top:1px solid var(--line); }
+.account-inline-form .admin-field { max-width:540px; }
+.account-panel .account-status { margin-top:10px; color:var(--vsph-navy);background:var(--tint);padding:10px 12px;border-radius:6px; }
+.account-panel .account-error { color:var(--error); }
+.account-panel .admin-help { font-size:13px; }
+.theme-options { display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:10px;border:0;margin:12px 0 0;padding:0;min-width:0; }
+.theme-options legend { font-size:14px;font-weight:600;color:var(--ink);margin-bottom:6px; }
+.theme-option { display:flex;align-items:center;gap:8px;min-height:50px;position:relative;border:1px solid var(--line);border-radius:6px;padding:10px;color:var(--ink);background:var(--surface);cursor:pointer;font-weight:550; }
+.theme-option[data-current=true] { border-color:var(--vsph-core-blue);background:var(--tint);color:var(--vsph-navy); }
+.theme-option:focus-within { outline:2px solid var(--vsph-core-blue);outline-offset:2px; }
+.theme-option input { width:16px;height:16px;accent-color:var(--vsph-core-blue);flex-shrink:0; }
+.theme-option svg { width:20px;height:20px; }
+.account-email-page { min-height:100svh;display:grid;place-items:center;padding:20px;background:var(--vsph-grey); }
+.account-email-page .portal-password-panel { max-width:460px; }
+.account-email-page h1 { font-size:26px; }
+.account-email-page .portal-password-actions { justify-content:space-between; }
+.account-email-page .admin-error { color:var(--error); }
+.signin-remember-row { display:flex;align-items:center;justify-content:space-between;gap:12px; flex-wrap:wrap; }
+.signin-remember-row .text-action { min-height:44px; }
+@supports (corner-shape:squircle) and (border-radius:calc(1px * 1.840896415)) { .account-panel { corner-shape:squircle;border-radius:calc(10px * 1.840896415); } .theme-option { corner-shape:squircle;border-radius:calc(6px * 1.840896415); } }
+@media(max-width:540px){.account-fields,.theme-options{grid-template-columns:1fr}.account-photo{gap:12px}.account-form-actions>button{flex:1}.account-email-page .portal-password-panel{padding:22px}.account-email-page{padding:14px}}
+
+.account-panel .account-section-heading + p { margin-top:12px; }
+.account-panel .account-section-heading + p + p { margin-top:6px; }
+.account-launch-options { display:grid;gap:8px;min-width:0;margin:0;padding:0;border:0;max-height:min(320px,42svh);overflow:auto; }
+.account-launch-options .theme-option { overflow-wrap:anywhere; }
+.account-launch-options input { flex:0 0 16px; }
+
+.admin-organization-mark[data-brand-mark="vsph"] { object-fit:contain;border-radius:7px;background:#e5f0fa;padding:4px; }
+
+.admin-invite-options { min-width:0;display:grid;gap:8px;margin:14px 0 0;padding:0;border:0; }
+.admin-invite-options legend { font-size:14px;font-weight:600;margin-bottom:8px;color:var(--ink); }
+.admin-invitation-action { display:flex;align-items:center;justify-content:space-between;flex-wrap:wrap;gap:12px;margin:12px 0 16px;padding:12px;border:1px solid var(--line);border-radius:8px; }
+
+/* Keep translated or enlarged action labels inside narrow portal panels. */
+.account-panel :is(.admin-primary,.admin-secondary,.admin-danger),
+.admin-list-empty .admin-primary {
+  max-inline-size:100%;
+  white-space:normal;
+  overflow-wrap:anywhere;
+}
+.account-panel form { min-inline-size:0; }
+
+/* Same branded authentication shell and form proportions as Sign in. */
+.portal-email-content { padding-block:26px; }
+.portal-email-content .signin-heading { margin-bottom:24px; }
+.portal-email-content .account-inline-form { border-top:0;padding-top:0;margin-top:0;gap:16px; }
+.portal-email-content .admin-field { margin-bottom:0; }
+.portal-email-content .admin-field input { min-height:56px;--round-radius:10px;border-radius:var(--round-radius); }
+.portal-email-content .admin-password-input .admin-reveal { top:6px;right:6px; }
+.portal-email-content .portal-password-actions { justify-content:center;text-align:center; }
+.portal-email-content .account-status,.portal-email-content .account-error { margin-top:12px;padding:10px 14px;border-radius:9px;background:var(--tint); }
+.portal-email-content .account-error { color:var(--error); }
+.portal-email-content .account-inline-form>p { margin:0;color:var(--muted);font-size:14px;line-height:1.45; }
+@supports(corner-shape:squircle){.portal-email-content .admin-field input{corner-shape:squircle;border-radius:calc(var(--round-radius)*1.840896415);}}
+@media(max-width:660px){.portal-email-content{padding-block:32px}.portal-email-content .signin-heading{margin-bottom:22px}}

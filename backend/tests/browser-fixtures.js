@@ -18,7 +18,7 @@ try{
   for(const [name,role,grants] of fixtures){
     const email=name+"@example.invalid";
     // Do not overwrite even a fixture account: use a fresh fixture DB.
-    const user=await db.user.create({data:{email,role,passwordHash}});
+    const user=await db.user.create({data:{email,role,passwordHash,displayName:name==="portal-owner"?"Portal Owner":null}});
     for(const appKey of grants) await db.grant.create({data:{userId:user.id,appKey}});
   }
   console.log("Created four isolated browser fixture accounts.");

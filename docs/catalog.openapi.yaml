@@ -1,0 +1,94 @@
+openapi: 3.1.0
+info:
+  title: VSPH portal application catalog
+  version: 1.0.0
+  description: Read-only launcher and launch-history contracts. Does not describe account management, exports, SSO or product APIs.
+servers:
+  - url: /portal-api
+security:
+  - ProductionSession: []
+  - LocalSession: []
+paths:
+  /apps:
+    get:
+      operationId: listAuthorizedApps
+      summary: List applications the current account may launch
+      responses:
+        '200':
+          description: Sorted by application key. No grants is a successful empty list.
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/ApplicationList' }
+              example: { user_id: 7, apps: [] }
+        '401': { $ref: '#/components/responses/NoSession' }
+        '403': { $ref: '#/components/responses/PasswordChangeRequired' }
+        '503': { $ref: '#/components/responses/Unavailable' }
+  /apps/frequent:
+    get:
+      operationId: listFrequentApps
+      summary: List this account's accepted portal launches for currently authorized apps
+      responses:
+        '200':
+          description: Ordered by visit count descending, last visit descending, then app key ascending. This is not product usage.
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/HistoryList' }
+        '401': { $ref: '#/components/responses/NoSession' }
+        '403': { $ref: '#/components/responses/PasswordChangeRequired' }
+        '503': { $ref: '#/components/responses/Unavailable' }
+components:
+  securitySchemes:
+    ProductionSession: { type: apiKey, in: cookie, name: __Secure-vsph-portal-session, description: Production only. Supplied by the browser. }
+    LocalSession: { type: apiKey, in: cookie, name: local-vsph-portal-session, description: Local or Compose mode only. }
+  responses:
+    NoSession:
+      description: No valid active session.
+      content:
+        application/json:
+          schema: { $ref: '#/components/schemas/Error' }
+          example: { code: authentication_required }
+    PasswordChangeRequired:
+      description: Account must change its password before opening apps.
+      content:
+        application/json:
+          schema: { $ref: '#/components/schemas/Error' }
+          example: { code: password_change_required }
+    Unavailable:
+      description: Service unavailable. No internal error details.
+      content:
+        application/json:
+          schema: { $ref: '#/components/schemas/Error' }
+          example: { code: unavailable }
+  schemas:
+    Error:
+      type: object
+      required: [code]
+      properties:
+        code: {type: string}
+    App:
+      type: object
+      required: [key, name, description]
+      properties:
+        key: {type: string, pattern: '^[a-z][a-z0-9-]{1,63}$'}
+        name: {type: string, minLength: 1}
+        description: {type: string, maxLength: 240}
+    HistoryApp:
+      allOf:
+        - { $ref: '#/components/schemas/App' }
+        - type: object
+          required: [visit_count, last_visited_at]
+          properties:
+            visit_count: {type: integer, minimum: 1}
+            last_visited_at: {type: string, format: date-time}
+    ApplicationList:
+      type: object
+      required: [user_id, apps]
+      properties:
+        user_id: {type: integer, minimum: 1, description: Must match the verified current account.}
+        apps: {type: array, items: {$ref: '#/components/schemas/App'}}
+    HistoryList:
+      type: object
+      required: [user_id, apps]
+      properties:
+        user_id: {type: integer, minimum: 1, description: Must match the verified current account.}
+        apps: {type: array, items: {$ref: '#/components/schemas/HistoryApp'}}

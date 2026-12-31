@@ -1,0 +1,72 @@
+/* Theme overrides only. Original light tokens, assets and geometry stay intact. */
+@media screen {
+:root[data-theme-changing] *,
+:root[data-theme-changing] *::before,
+:root[data-theme-changing] *::after { transition-duration:0s !important; transition-delay:0s !important; }
+html[data-theme="dark"] {
+  color-scheme: dark;
+  --vsph-navy:#e1eeff;
+  --vsph-core-blue:#80c0ff;
+  --vsph-light-blue:#78d8f4;
+  --vsph-grey:#101722;
+  --vsph-white:#182331;
+  --vsph-black:#f3f7fc;
+  --ink:#e4edf8;
+  --muted:#a9bdd4;
+  --line:#3a4c62;
+  --surface:#1c2939;
+  --tint:#243950;
+  --error:#ff9faf;
+  --portal-action:#2366a7;
+  --portal-action-hover:#2a73b6;
+  --portal-control-border:#7c96b0;
+  --portal-success:#8bd6a7;
+  --portal-error-surface:#38232f;
+  background:var(--vsph-grey);
+  color:var(--ink);
+}
+html[data-theme="dark"] .dashboard-shell {
+  --dashboard-banner:#20374f;
+  --dashboard-surface:#202f40;
+  --dashboard-elevation:2px 4px 12px rgba(0,0,0,.2);
+  --dashboard-elevation-hover:2px 4px 16px rgba(0,0,0,.32);
+  background:#101722;
+}
+html[data-theme="dark"] img[src$="/branding/vsph-logo.svg"] { content:url('/branding/vsph-logo-dark.svg'); }
+html[data-theme="dark"] .dashboard-toggle-mark { filter:brightness(1.24); }
+html[data-theme="dark"] .intro-artwork img { filter:brightness(1.18); }
+html[data-theme="dark"] .dashboard-banner-art { filter:brightness(1.22); }
+html[data-theme="dark"] .signin-panel { border-color:var(--line); }
+html[data-theme="dark"] :is(.primary-action,.admin-primary) { background:var(--portal-action);border-color:var(--portal-action);color:#fff; }
+html[data-theme="dark"] :is(.primary-action,.admin-primary):hover:not(:disabled),html[data-theme="dark"] .primary-action:not(:disabled):not([aria-disabled=true]):active { background:var(--portal-action-hover);border-color:var(--portal-action-hover); }
+html[data-theme="dark"] :is(.dashboard-search-field,.dashboard-banner-action,.dashboard-interactive-card,.admin-secondary,.admin-field input,.admin-field select,.admin-field textarea,.admin-toolbar-search,.admin-filter-find,.admin-filter-button,.admin-filter-logic,.admin-filter-check) { border-color:var(--portal-control-border); }
+html[data-theme="dark"] .dashboard-interactive-card:hover:not(:disabled) { border-color:var(--vsph-core-blue); }
+html[data-theme="dark"] .dashboard-sidebar { background:#151f2d; }
+html[data-theme="dark"] .dashboard-popover { background:#1c2939;box-shadow:0 12px 28px rgba(0,0,0,.38); }
+html[data-theme="dark"] .dashboard-scrim,html[data-theme="dark"] .admin-dialog::backdrop { background:rgba(4,9,16,.65); }
+html[data-theme="dark"] .dashboard-shell ::selection { color:#102033;background:#90c6f5; }
+html[data-theme="dark"] :is(.admin-danger,.admin-secondary,.admin-table-wrap,.admin-detail,.admin-field input,.admin-field select,.admin-field textarea,.admin-dialog,.portal-password-panel,.admin-dialog-header,.admin-dialog-actions,.admin-role-selected,.admin-role-available,.admin-role-selected-chip,.admin-list-card,.admin-filter-button,.admin-filter-logic,.admin-filter-popover,.admin-filter-operators button[aria-pressed=true],.audit-export-popover,.audit-copy-toast) { background:var(--vsph-white); }
+html[data-theme="dark"] :is(.admin-secondary,.admin-filter-button,.admin-filter-logic):hover:not(:disabled) { background:var(--tint); }
+html[data-theme="dark"] :is(.admin-danger:hover:not(:disabled),.admin-error.admin-notice) { background:var(--portal-error-surface); }
+html[data-theme="dark"] :is(.admin-status-active,.audit-copy-toast svg) { color:var(--portal-success); }
+html[data-theme="dark"] :is(.admin-step-markers button[data-state=complete]>span,.admin-filter-check[data-checked=true]) { color:#16222f; }
+html[data-theme="dark"] .admin-filter-clear { background:transparent; }
+html[data-theme="dark"] .admin-filter-token { box-shadow:none; }
+html[data-theme="dark"] :is(.admin-dialog,.admin-filter-popover,.audit-export-popover,.audit-copy-toast) { box-shadow:0 12px 28px rgba(0,0,0,.35); }
+html[data-theme="dark"] :is(input,textarea)::placeholder { color:var(--muted);opacity:1; }
+html[data-theme="dark"] .input-wrap input { border-color:var(--portal-control-border); }
+html[data-theme="dark"] :is(.admin-field input,.admin-field select,.admin-field textarea,.input-wrap input):focus { border-color:var(--vsph-core-blue); }
+html[data-theme="dark"] :is(.admin-field input,.admin-field select,.admin-field textarea,.input-wrap input)[aria-invalid=true] { border-color:var(--error); }
+html[data-theme="dark"] .admin-field input:read-only { background:var(--surface); }
+html[data-theme="dark"] :is(.admin-list-empty svg,.audit-empty-art) [fill="white"],
+html[data-theme="dark"] :is(.admin-list-empty svg,.audit-empty-art) [fill="#fff"] { fill:#1c2c40; }
+html[data-theme="dark"] :is(.admin-list-empty svg,.audit-empty-art) [fill="#E5F0FA"] { fill:#28445e; }
+html[data-theme="dark"] :is(.admin-list-empty svg,.audit-empty-art) [stroke="#00255A"] { stroke:#a6c9f1; }
+html[data-theme="dark"] :is(.admin-list-empty svg,.audit-empty-art) [stroke="#D9E4F0"] { stroke:#607f9e; }
+html[data-theme="dark"] :is(.admin-list-empty svg,.audit-empty-art) [stroke="#0069C8"] { stroke:#85c1ff; }
+html[data-theme="dark"] .admin-organization-mark[data-mark-variant="1"] { background:#23374b; }
+html[data-theme="dark"] .admin-organization-mark[data-brand-mark="vsph"] { background:#e5f0fa; }
+}
+@media print {
+  .audit-print-sheet,.admin-record-print-sheet { color-scheme:light; }
+}

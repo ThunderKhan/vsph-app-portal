@@ -1,5 +1,7 @@
-import { useRef, useState, type FocusEvent, type FormEvent } from 'react'
+import { portalAsset } from "./portal-routes"
+import { useRef, useState, type FocusEvent, type FormEvent, type ReactNode } from 'react'
 import type { SignInCredentials, SignInResult } from './portal-api'
+import BounceCheckbox from './BounceCheckbox'
 
 // Local line icons use the VSPH Leads 24-unit outline grid and currentColor.
 const icons = {
@@ -14,33 +16,15 @@ function Icon({ name, className }: { name: keyof typeof icons; className?: strin
   </svg>
 }
 
-// User-supplied BounceCheckbox's fill, check path and spring-like box motion.
-// The text is deliberately unchanged and the native input owns the checked state.
-function BounceCheckbox({ id, label, checked, onChange, disabled }: {
-  id: string; label: string; checked: boolean; onChange: (checked: boolean) => void; disabled: boolean
-}) {
-  return <label className="remember-option" htmlFor={id}>
-    <input id={id} type="checkbox" checked={checked} disabled={disabled} onChange={event => onChange(event.currentTarget.checked)} />
-    <span className="bounce-checkbox__frame" aria-hidden="true">
-      <span className="bounce-checkbox__box">
-        <span className="bounce-checkbox__fill" />
-        <svg viewBox="0 0 24 24" className="bounce-checkbox__tick" focusable="false">
-          <path d="M5 14L8.5 17.5L19 6.5" pathLength={1} strokeDasharray={1} />
-        </svg>
-      </span>
-    </span>
-    <span>{label}</span>
-  </label>
-}
 
-function Intro() {
+function Intro({copy="Sign in to access the VSPH apps assigned to your account."}:{copy?:string}) {
   return <aside className="portal-intro" aria-labelledby="intro-heading">
     <div className="intro-content">
       <h1 id="intro-heading">Your work,<br />{' '}in one <em>place.</em></h1>
-      <p className="intro-copy">Sign in to access the VSPH apps assigned to your account.</p>
+      <p className="intro-copy">{copy}</p>
     </div>
     <div className="intro-artwork" aria-hidden="true">
-      <img src="/branding/portal-abstract.webp" alt="" width="800" height="380" decoding="async" />
+      <img src={portalAsset("/branding/portal-abstract.webp")} alt="" width="800" height="380" decoding="async" />
     </div>
   </aside>
 }
@@ -65,11 +49,13 @@ function FieldError({ field, message }: { field: Field; message?: string }) {
 type LoginProps = {
   checking: boolean
   connectionError: string | null
+  notice?: string | null
   onRetry: () => void
   onSignIn: (credentials: SignInCredentials) => Promise<SignInResult>
+  onForgotPassword?:()=>void
 }
 
-function SignInForm({ checking, connectionError, onRetry, onSignIn }: LoginProps) {
+function SignInForm({ checking, connectionError, notice, onRetry, onSignIn,onForgotPassword }: LoginProps) {
   const [showPassword, setShowPassword] = useState(false)
   const [rememberMe, setRememberMe] = useState(false)
   const [pending, setPending] = useState(false)
@@ -169,10 +155,11 @@ function SignInForm({ checking, connectionError, onRetry, onSignIn }: LoginProps
         <FieldError field="password" message={errors.password} />
       </div>
 
-      <BounceCheckbox id="remember" label="Remember me" checked={rememberMe} onChange={setRememberMe} disabled={disabled} />
+      {onForgotPassword?<div className="signin-remember-row"><BounceCheckbox id="remember" label="Remember me" checked={rememberMe} onChange={setRememberMe} disabled={disabled} /><button className="text-action" type="button" disabled={disabled} onClick={onForgotPassword}>Forgot password?</button></div>:<BounceCheckbox id="remember" label="Remember me" checked={rememberMe} onChange={setRememberMe} disabled={disabled} />}
 
       <button className="primary-action" type="submit" disabled={disabled}>{pending ? 'Signing in…' : 'Sign in'}</button>
 
+      {notice && !checking && !connectionError && !failure && <p className="form-notice" role="status">{notice}</p>}
       {checking && <p className="form-status" role="status">Checking your session…</p>}
       {connectionError && <div className="form-status" role="alert">{connectionError} <button className="text-action" type="button" onClick={onRetry}>Try again</button></div>}
       {failure && !connectionError && <p className="form-status" role="alert">{failure}</p>}
@@ -182,17 +169,17 @@ function SignInForm({ checking, connectionError, onRetry, onSignIn }: LoginProps
   </div>
 }
 
-export default function App(props: LoginProps) {
+export function PortalAuthShell({headingId,children,introCopy}:{headingId:string;children:ReactNode;introCopy?:string}) {
   return <main className="portal">
-    <Intro />
-    <section className="signin-panel" aria-labelledby="signin-heading">
+    <Intro copy={introCopy}/>
+    <section className="signin-panel" aria-labelledby={headingId}>
       <header className="panel-header">
         <div className="brand">
-          <img src="/branding/vsph-logo.svg" alt="VSPH" width="124" height="48" />
+          <img src={portalAsset("/branding/vsph-logo.svg")} alt="VSPH" width="124" height="48" />
         </div>
       </header>
 
-      <SignInForm {...props} />
+      {children}
 
       <footer className="panel-footer">
         <span>Copyright © 2027 VSPH Global, all rights reserved.</span>
@@ -201,3 +188,5 @@ export default function App(props: LoginProps) {
     </section>
   </main>
 }
+
+export default function App(props:LoginProps){return <PortalAuthShell headingId="signin-heading"><SignInForm {...props}/></PortalAuthShell>}

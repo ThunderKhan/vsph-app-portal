@@ -3,7 +3,7 @@ generator client {
 }
 
 datasource db {
-  provider = "mysql"
+  provider = "postgresql"
 }
 
 enum Role {
@@ -15,20 +15,35 @@ enum Role {
 model User {
   id             Int       @id @default(autoincrement())
   email          String    @unique @db.VarChar(254)
+  displayName    String?   @db.VarChar(100)
+  mustChangePassword Boolean @default(false)
   passwordHash   String    @db.VarChar(255)
   role           Role      @default(user)
   active         Boolean   @default(true)
   sessionVersion Int       @default(1)
+  createdAt      DateTime? @db.Timestamptz(3)
+  updatedAt      DateTime? @db.Timestamptz(3)
   grants         Grant[]
   sessions       Session[]
+  visits         AppVisit[]
+  memberships    OrganizationMembership[]
+  ssoSubjects    SsoSubject[]
+  accountActionTokens AccountActionToken[]
   @@map("portal_users")
 }
 
 model Application {
   key       String @id @db.VarChar(64)
   name      String @db.VarChar(80)
+  description String @default("") @db.VarChar(240)
+  launchPath String? @db.VarChar(200)
   enabled   Boolean @default(true)
+  createdAt DateTime? @db.Timestamptz(3)
+  updatedAt DateTime? @db.Timestamptz(3)
   grants    Grant[]
+  visits    AppVisit[]
+  organizations OrganizationApplication[]
+  ssoClient SsoClient?
   @@map("portal_applications")
 }
 
@@ -46,8 +61,10 @@ model Session {
   digest String @id @db.Char(64)
   userId Int
   userVersion Int
-  expiresAt DateTime @db.DateTime(3)
+  expiresAt DateTime @db.Timestamptz(3)
   user User @relation(fields: [userId], references: [id], onDelete: Cascade)
+  ssoCodes SsoCode[]
+  ssoTokens SsoToken[]
   @@index([expiresAt])
   @@index([userId])
   @@map("portal_sessions")
@@ -59,4 +76,204 @@ model LoginWindow {
   attempts Int
   @@index([bucket])
   @@map("portal_login_windows")
+}
+
+// Measures accepted launch requests from this portal, not downstream app activity.
+model AppVisit {
+  userId Int
+  appKey String @db.VarChar(64)
+  visitCount Int @default(1)
+  lastVisitedAt DateTime @db.Timestamptz(3)
+  user User @relation(fields: [userId], references: [id], onDelete: Cascade)
+  app Application @relation(fields: [appKey], references: [key], onDelete: Cascade)
+  @@id([userId, appKey])
+  @@index([appKey])
+  @@map("portal_app_visits")
+}
+
+// Portal group/availability registry only; not a downstream product tenant.
+model Organization {
+  id Int @id @default(autoincrement())
+  key String @unique @db.VarChar(64)
+  name String @db.VarChar(80)
+  enabled Boolean @default(true)
+  createdAt DateTime? @db.Timestamptz(3)
+  updatedAt DateTime? @db.Timestamptz(3)
+  brandMark String? @db.VarChar(16)
+  members OrganizationMembership[]
+  applications OrganizationApplication[]
+  ssoBindings SsoBinding[]
+  @@map("portal_organizations")
+}
+
+model OrganizationMembership {
+  organizationId Int
+  userId Int
+  organization Organization @relation(fields: [organizationId], references: [id], onDelete: Cascade)
+  user User @relation(fields: [userId], references: [id], onDelete: Cascade)
+  grants OrganizationGrant[]
+  @@id([organizationId,userId])
+  @@index([userId])
+  @@map("portal_organization_memberships")
+}
+
+model OrganizationApplication {
+  organizationId Int
+  appKey String @db.VarChar(64)
+  organization Organization @relation(fields: [organizationId], references: [id], onDelete: Cascade)
+  app Application @relation(fields: [appKey], references: [key], onDelete: Cascade)
+  grants OrganizationGrant[]
+  @@id([organizationId,appKey])
+  @@index([appKey])
+  @@map("portal_organization_applications")
+}
+
+// A membership or app link alone is never an entitlement. Both composite
+// foreign keys must refer to the same organization for an explicit grant.
+model OrganizationGrant {
+  organizationId Int
+  userId Int
+  appKey String @db.VarChar(64)
+  membership OrganizationMembership @relation(fields: [organizationId,userId], references: [organizationId,userId], onDelete: Cascade)
+  availableApp OrganizationApplication @relation(fields: [organizationId,appKey], references: [organizationId,appKey], onDelete: Cascade)
+  @@id([organizationId,userId,appKey])
+  @@index([organizationId,appKey])
+  @@map("portal_organization_grants")
+}
+
+// Portal administration audit only. No entity FK or cascading deletion: the
+// immutable event identities are retained even if an entity later disappears.
+model AuditSequence {
+  id Int @id
+  lastId Int @default(0)
+  @@map("portal_audit_sequence")
+}
+
+model AuditEvent {
+  id Int @id
+  occurredAt DateTime @db.Timestamptz(3)
+  actorKind String @db.VarChar(16)
+  actorId Int?
+  actorEmail String? @db.VarChar(254)
+  actorDisplayName String? @db.VarChar(100)
+  action String @db.VarChar(48)
+  operation String @db.VarChar(128)
+  targetType String @db.VarChar(32)
+  targetId String? @db.VarChar(160)
+  targetLabel String @db.VarChar(400)
+  targetUserId Int?
+  targetOrganizationId Int?
+  targetAppKey String? @db.VarChar(64)
+  changes Json
+  statusKind String @db.VarChar(8)
+  statusCode Int
+  outcome String @db.VarChar(8)
+  reasonCode String? @db.VarChar(32)
+  @@index([action,id])
+  @@index([targetType,id])
+  @@index([actorId,id])
+  @@index([statusKind,statusCode,id])
+  @@index([outcome,id])
+  @@map("portal_audit_events")
+}
+
+// Explicit confidential product registrations; no auto-linking or provisioning.
+model SsoClient {
+  clientId String @id @db.VarChar(32)
+  appKey String @unique @db.VarChar(64)
+  startPath String @db.VarChar(160)
+  callbackPath String @db.VarChar(160)
+  issuerOrigin String? @db.VarChar(512)
+  enabled Boolean @default(false)
+  app Application @relation(fields:[appKey], references:[key], onDelete:Cascade)
+  subjects SsoSubject[]
+  @@map("portal_sso_clients")
+}
+
+// Native subject ownership never silently moves to another portal account.
+model SsoSubject {
+  id Int @id @default(autoincrement())
+  userId Int
+  clientId String @db.VarChar(32)
+  productSubject String @db.VarChar(191)
+  user User @relation(fields:[userId],references:[id],onDelete:Cascade)
+  client SsoClient @relation(fields:[clientId],references:[clientId],onDelete:Cascade)
+  binding SsoBinding?
+  @@unique([clientId,productSubject])
+  @@unique([id,userId,clientId])
+  @@index([userId,clientId])
+  @@map("portal_sso_subjects")
+}
+
+// One explicit subject+tenant per user/client/portal org; distinct native
+// subjects can be mapped in multiple orgs. The composite FK enforces ownership.
+model SsoBinding {
+  id Int @id @default(autoincrement())
+  subjectId Int @unique
+  userId Int
+  clientId String @db.VarChar(32)
+  organizationId Int
+  productOrganization String @db.VarChar(191)
+  enabled Boolean @default(true)
+  version Int @default(1)
+  subject SsoSubject @relation(fields:[subjectId,userId,clientId],references:[id,userId,clientId],onDelete:Cascade)
+  organization Organization @relation(fields:[organizationId],references:[id],onDelete:Cascade)
+  codes SsoCode[]
+  tokens SsoToken[]
+  @@unique([subjectId,userId,clientId])
+  @@unique([userId,clientId,organizationId])
+  @@index([clientId,organizationId])
+  @@index([organizationId,userId])
+  @@map("portal_sso_bindings")
+}
+
+// Only digests of random code/token secrets are stored. Portal session deletion
+// immediately cascades to authorizations and issued product entitlement tokens.
+model SsoCode {
+  digest String @id @db.Char(64)
+  bindingId Int
+  bindingVersion Int
+  sessionDigest String @db.Char(64)
+  redirectUri String @db.VarChar(512)
+  challenge String @db.Char(43)
+  expiresAt DateTime @db.Timestamptz(3)
+  binding SsoBinding @relation(fields:[bindingId],references:[id],onDelete:Cascade)
+  session Session @relation(fields:[sessionDigest],references:[digest],onDelete:Cascade)
+  @@index([expiresAt])
+  @@map("portal_sso_codes")
+}
+
+model SsoToken {
+  digest String @id @db.Char(64)
+  bindingId Int
+  bindingVersion Int
+  sessionDigest String @db.Char(64)
+  issuerOrigin String @db.VarChar(512)
+  expiresAt DateTime @db.Timestamptz(3)
+  binding SsoBinding @relation(fields:[bindingId],references:[id],onDelete:Cascade)
+  session Session @relation(fields:[sessionDigest],references:[digest],onDelete:Cascade)
+  @@index([expiresAt])
+  @@map("portal_sso_tokens")
+}
+
+// Purpose/credential-version-bound account links. Raw link tokens are never stored.
+enum AccountActionPurpose {
+  invite
+  reset
+  email_change
+}
+
+model AccountActionToken {
+  digest String @id @db.Char(64)
+  userId Int
+  purpose AccountActionPurpose
+  userVersion Int
+  currentEmail String @db.VarChar(254)
+  recipientEmail String @db.VarChar(254)
+  expiresAt DateTime @db.Timestamptz(3)
+  createdAt DateTime @db.Timestamptz(3)
+  user User @relation(fields: [userId], references: [id], onDelete: Cascade)
+  @@unique([userId,purpose])
+  @@index([expiresAt])
+  @@map("portal_account_action_tokens")
 }
