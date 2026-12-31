@@ -13,7 +13,7 @@ def profile_setup_smoke(context, page, origin, owner_id, restore_name=True):
     if name==target: target="Updated Portal Owner"
     page.goto(origin+"/profile",wait_until="domcontentloaded")
     page.get_by_role("heading",name="Profile",exact=True).wait_for()
-    assert page.get_by_text(email,exact=True).is_visible()
+    assert page.get_by_role("region",name="Email address",exact=True).get_by_text(email,exact=True).is_visible()
     assert page.get_by_role("button",name="Upload photo",exact=True).is_disabled()
     assert page.get_by_role("button",name="Change email",exact=True).is_disabled()
     def set_name(next_name):
