@@ -1745,12 +1745,13 @@ test("Single account status Undo allows fresh login, never revives old sessions 
 });
 test("Expired Undo does not write and a demoted actor cannot restore access",async(t)=>{
   const owner=await ownerBrowser();
-  const result=await bulk(owner,"apps",{keys:["crm"],enabled:false},{headers:preferUndo});
+  const org=await addOrganization(owner,"undo-expiry");
+  const result=await bulk(owner,"organizations",{ids:[org.id],enabled:false},{headers:preferUndo});
   const {token,expires_at}=result.data.undo;
   const clock=t.mock.method(Date,"now",()=>Date.parse(expires_at));
-  try { assert.equal((await undoStatus(owner,"apps",token)).status,409); }
+  try { assert.equal((await undoStatus(owner,"organizations",token)).status,409); }
   finally {clock.mock.restore();}
   await db.user.update({where:{id:users.superadmin.id},data:{role:"admin"}});
-  assert.equal((await undoStatus(owner,"apps",token)).status,403);
-  assert.equal((await db.application.findUniqueOrThrow({where:{key:"crm"}})).enabled,false);
+  assert.equal((await undoStatus(owner,"organizations",token)).status,403);
+  assert.equal((await db.organization.findUniqueOrThrow({where:{id:org.id}})).enabled,false);
 });
