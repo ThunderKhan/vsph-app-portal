@@ -19,7 +19,7 @@ import time
 import urllib.error
 import urllib.request
 
-from playwright.sync_api import sync_playwright
+from playwright.sync_api import expect, sync_playwright
 from browser_process import preview_command, stop_process
 
 FRONTEND = Path(__file__).resolve().parents[1]
@@ -632,6 +632,15 @@ def main():
             page.keyboard.press("Control+Shift+s")
             page.get_by_role("button", name="Collapse sidebar").wait_for()
             logo_link = page.get_by_role("link", name="VSPH home", exact=True)
+            # The control's label commits before the width/opacity transition
+            # finishes; prove the displayed brand is fully visible, not clipped.
+            logo_link.wait_for()
+            page.wait_for_function("""() => {
+                const brand = document.querySelector('.dashboard-brand');
+                const image = brand?.querySelector('img');
+                return image && getComputedStyle(brand).opacity === '1'
+                    && brand.getBoundingClientRect().width >= image.getBoundingClientRect().width;
+            }""")
             assert logo_link.is_visible() and not logo_link.inner_text().strip()
             owner_identity = context.request.get(origin + "/portal-api/session").json()["user"]
             expected_name = owner_identity["display_name"] or owner_identity["email"]
@@ -823,30 +832,33 @@ def main():
             fallback_page.get_by_role("region", name="Your apps").get_by_role("button", name="Open VSPH CRM").wait_for()
             fallback_page.locator(".dashboard-avatar-button .account-avatar-loading").wait_for()
             fallback_page.get_by_role("button", name="Account menu").click()
-            assert fallback_page.get_by_role("menuitem", name="Profile").is_visible() and fallback_page.get_by_role("menuitem", name="Logout").is_visible()
+            expect(fallback_page.get_by_role("menuitem", name="Profile")).to_be_visible()
+            expect(fallback_page.get_by_role("menuitem", name="Logout")).to_be_visible()
             fallback.close()
             row = page.get_by_role("link", name="For you", exact=True)
             old_icon = row.locator("svg").bounding_box()
             page.get_by_role("button", name="Collapse sidebar").click()
-            page.wait_for_timeout(250)
+            page.locator('.dashboard-shell[data-collapsed="true"]').wait_for()
+            page.wait_for_function("""() => {
+                const shell = document.querySelector('.dashboard-shell');
+                getComputedStyle(shell).gridTemplateColumns;
+                return shell.getAnimations().every(animation => animation.playState === 'finished');
+            }""")
             new_icon = row.locator("svg").bounding_box()
             assert abs(old_icon["x"] - new_icon["x"]) < 1 and abs(old_icon["y"] - new_icon["y"]) < 1, (old_icon, new_icon)
             toggle = page.get_by_role("button", name="Expand sidebar")
             mark = toggle.locator(".dashboard-toggle-mark")
             panel = toggle.locator(".dashboard-toggle-panel")
             page.mouse.move(4,page.viewport_size["height"]-4)
-            page.wait_for_timeout(170)
-            assert mark.evaluate("el=>getComputedStyle(el).opacity") == "1"
-            assert panel.evaluate("el=>getComputedStyle(el).opacity") == "0"
+            expect(mark).to_have_css("opacity", "1")
+            expect(panel).to_have_css("opacity", "0")
             toggle.hover()
-            page.wait_for_timeout(170)
-            assert panel.evaluate("el=>getComputedStyle(el).opacity") == "1"
-            assert mark.evaluate("el=>getComputedStyle(el).opacity") == "0"
+            expect(panel).to_have_css("opacity", "1")
+            expect(mark).to_have_css("opacity", "0")
             page.mouse.move(4,page.viewport_size["height"]-4)
             page.keyboard.press("Tab")
             toggle.focus()
-            page.wait_for_timeout(170)
-            assert panel.evaluate("el=>getComputedStyle(el).opacity") == "1"
+            expect(panel).to_have_css("opacity", "1")
             toggle.press("Enter")
             assert page.locator(".dashboard-nav-scroll").evaluate("el=>getComputedStyle(el).overscrollBehaviorY") == "contain"
             # Five-knob geometry override in actual DOM, not just formula math.
@@ -896,6 +908,8 @@ def main():
             page.emulate_media(reduced_motion="no-preference")
             for width, height in ((1366,768), (1024,768), (768,1024), (390,844), (320,640)):
                 page.set_viewport_size({"width": width,"height":height})
+                narrow = "true" if width <= 760 else "false"
+                page.locator(f'.dashboard-shell[data-narrow="{narrow}"]').wait_for()
                 page.wait_for_function("document.documentElement.scrollWidth<=window.innerWidth")
                 if width <= 760:
                     page.get_by_role("button", name="Expand sidebar").wait_for()
