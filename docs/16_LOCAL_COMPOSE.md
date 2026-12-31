@@ -55,6 +55,23 @@ docker compose exec backend npm run operator -- change-password owner@example.te
 
 The account password is prompted privately; root bootstrap values do not replace the account automatically.
 
+## Manual root environment and optional integrations
+
+The root `.env.example` is a template, not working credentials. For a fresh installation only, copy it to ignored `.env` and fill the five required local values. If `.env` already exists, keep it and its database volume; do not overwrite it or reinitialize credentials. The optional integration fields default safely when absent, so older root files and `scripts/init-local.ps1` continue working.
+
+~~~powershell
+if (!(Test-Path .env)) { Copy-Item .env.example .env }
+# Edit the private .env; fill required values before starting.
+docker compose config --quiet
+docker compose up --build -d
+~~~
+
+Use independently generated random hexadecimal strings for both database passwords (32 bytes each) and the portal secret (48 bytes). Choose a strong local superadmin password meeting the existing bootstrap policy, and quote it as needed for dotenv parsing. The bootstrap script remains the easier option for safely generating these values and prompting without echo. Never commit or share the private `.env`; do not print expanded Compose configuration. The database URL uses the dedicated portal password, so avoid URL-reserved characters in that password (random hex is safe).
+
+- **Email:** leave `PORTAL_EMAIL_MODE=disabled` for local Compose. Account administrators can create a temporary password manually; Forgot password, invitation and email-change requests are enabled only when actual email delivery is configured. Do not reuse the LMS API key. Actual provider sends require a dedicated portal Resend key, verified sender/domain and explicit HTTPS `PORTAL_PUBLIC_ORIGIN` in a separately authorized production-like staging deployment; configure provider tracking off and verify the branded template/link delivery there. Local Compose deliberately refuses real Resend mode. Previously issued valid email links remain redeemable even when delivery is turned off.
+- **Product SSO:** leave the optional origin and independent CRM/LMS client secrets empty for normal standalone Compose. Native product login paths remain valid. SSO requires the separately deployed actual CRM/LMS products, an explicit verified client configuration and organization/user binding through the trusted setup CLI; it never grants app access automatically. No local mock product, fake application session or deployment follows from this template.
+- Optional integration secrets belong only in the private backend runtime; do not put them in browser/frontend files or copied Docker image layers.
+
 ## Existing manually started database
 
 The old manual container (`vsph-portal-local`, previously mapped to 3307) **is not stopped, deleted, mounted or automatically imported**. The new Compose project uses its own independent volume, so a regular first Compose start creates a new isolated local DB and owner; the old accounts remain in the old DB.

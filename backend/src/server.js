@@ -3,11 +3,14 @@ import express from "express";
 import { pathToFileURL } from "node:url";
 import { connectDatabase } from "./db.js";
 import { serverConfig } from "./config.js";
-import { allowedApplications, allowLaunch, frequentApplications, recordAuthorizedLaunch } from "./access.js";
+import { allowedApplications, frequentApplications, recordAuthorizedLaunch } from "./access.js";
 import { reserve } from "./rate.js";
 import { registerManagement } from "./management.js";
+import { accountMailer } from "./account-email.js";
+import { registerAccountActions,clearAccountLinks } from "./account-actions.js";
 import { sessionUser,strongPassword,serializable } from "./management-policy.js";
 import { launchPathFor } from "./registry.js";
+import {registerSso,launchContexts,resolveSsoLaunch,validSsoOrgId} from "./sso.js";
 import {
   randomToken, validToken, sessionDigest, normalizeEmail, validEmail, verifyPassword, hashPassword,
   cookie, csrfValue, validCsrf, sameToken,
@@ -22,11 +25,13 @@ const twoWeeks = 14 * 24 * 60 * 60 * 1000;
 const pendingLifetime = 15 * 60 * 1000;
 const error = (res,status,code) => res.status(status).json({code});
 
-export function createApp(db, config = serverConfig()) {
+export function createApp(db, config = serverConfig(), {emailTransport}={}) {
   const app = express();
   app.disable("x-powered-by");
   if (!config.local) app.set("trust proxy", config.proxy);
   const options = cookieOptions(config);
+  const mailer=accountMailer(config,emailTransport);
+  function clearCookies(res){res.clearCookie(config.sessionName,options);res.clearCookie(config.csrfName,options);}
   function rawSession(req) {
     const raw = cookie(req, config.sessionName);
     return validToken(raw) ? raw : "";
@@ -50,7 +55,7 @@ export function createApp(db, config = serverConfig()) {
     return res.json({
       authenticated: !!user,
       user: user ? sessionUser(user) : null,
-      csrf_token: csrf
+      csrf_token: csrf, email_enabled:mailer.enabled
     });
   }
   function csrfRequired(req,res,next) {
@@ -149,6 +154,7 @@ export function createApp(db, config = serverConfig()) {
             current.passwordHash!==user.passwordHash)return false;
         await tx.user.update({where:{id:current.id},data:{passwordHash,mustChangePassword:false,sessionVersion:{increment:1},updatedAt:new Date()}});
         await tx.session.deleteMany({where:{userId:current.id}});
+        await clearAccountLinks(tx,current.id);
         return true;
       },serializable);
       if(!changed)return error(res,401,"authentication_required");
@@ -174,25 +180,45 @@ export function createApp(db, config = serverConfig()) {
   }
   app.get(path+"apps",catalog(allowedApplications));
   app.get(path+"apps/frequent",catalog(frequentApplications));
+  app.get(path+"apps/:key/launch-contexts",async(req,res)=>{
+    if(req.originalUrl.includes("?"))return error(res,400,"invalid_request");
+    const result=await db.$transaction(async tx=>{
+      const user=await principal(req,res,tx);
+      return accessError(user)||await launchContexts(tx,user,req.params.key,config);
+    },serializable);
+    return sendAccess(res,result);
+  });
   function launch(doRecord) {
     return async(req,res)=>{
-      if(req.originalUrl.includes("?")||(doRecord&&(req.headers["transfer-encoding"]||
-         (req.headers["content-length"]!==undefined&&req.headers["content-length"]!=="0"))))
-        return error(res,400,"invalid_request");
+      if(req.originalUrl.includes("?"))return error(res,400,"invalid_request");
+      let organizationId;
+      const hasBody=req.headers["transfer-encoding"]||
+        (req.headers["content-length"]!==undefined&&req.headers["content-length"]!=="0");
+      if(hasBody){
+        if(!doRecord||!req.is("application/json")||!req.body||Object.keys(req.body).length!==1||
+           !Object.hasOwn(req.body,"organization_id")||!validSsoOrgId(req.body.organization_id))
+          return error(res,400,"invalid_request");
+        organizationId=req.body.organization_id;
+      }
       const result=await db.$transaction(async tx=>{
         const user=await principal(req,res,tx);
         const denied=accessError(user);
         if(denied)return denied;
-        const url=doRecord?await recordAuthorizedLaunch(tx,user,req.params.key):await allowLaunch(tx,user,req.params.key);
-        return url?{status:200,body:{url}}:{status:404,code:"not_found"};
+        const resolved=await resolveSsoLaunch(tx,user,req.params.key,config,organizationId);
+        if(resolved.status!==200)return resolved;
+        if(doRecord&&!await recordAuthorizedLaunch(tx,user,req.params.key))return {status:404,code:"not_found"};
+        return resolved;
       },serializable);
       return sendAccess(res,result);
     };
   }
   app.get(path+"apps/:key/launch",launch(false));
-  app.post(path+"apps/:key/launch",csrfRequired,launch(true));
-  registerManagement(app,db,principal,csrfRequired);
+  app.post(path+"apps/:key/launch",csrfRequired,express.json({limit:1024,strict:true}),launch(true));
+  registerSso(app,db,{principal,rawSession,config});
+  registerAccountActions(app,db,config,principal,csrfRequired,clearCookies,mailer);
+  registerManagement(app,db,principal,csrfRequired,mailer,config);
   app.all([path+"session",path+"apps",path+"apps/frequent"],(req,res)=>res.set("Allow","GET").status(405).json({code:"method_not_allowed"}));
+  app.all(path+"apps/:key/launch-contexts",(req,res)=>res.set("Allow","GET").status(405).json({code:"method_not_allowed"}));
   app.all(path+"apps/:key/launch",(req,res)=>res.set("Allow","GET, POST").status(405).json({code:"method_not_allowed"}));
   app.all([path+"auth/login",path+"auth/logout",path+"auth/change-password"],(req,res)=>res.set("Allow","POST").status(405).json({code:"method_not_allowed"}));
   app.use((req,res)=>error(res,404,"not_found"));
@@ -218,12 +244,18 @@ async function start() {
     await db.loginWindow.count();
     await db.grant.count();
     await db.appVisit.count();
-    await db.organization.findFirst({select:{createdAt:true,updatedAt:true}});
+    await db.organization.findFirst({select:{createdAt:true,updatedAt:true,brandMark:true}});
     await db.organizationMembership.count();
     await db.organizationApplication.count();
     await db.organizationGrant.count();
     await db.auditSequence.findUniqueOrThrow({where:{id:1}});
     await db.auditEvent.findFirst();
+    await db.ssoClient.findFirst();
+    await db.ssoSubject.findFirst();
+    await db.ssoBinding.findFirst();
+    await db.ssoCode.count();
+    await db.ssoToken.count();
+    await db.accountActionToken.findFirst({select:{digest:true}});
     const server=createApp(db,config).listen(config.port,config.bindHost,
       ()=>console.log(`Portal API listening on port ${config.port}.`));
     server.on("error",async()=>{console.error("Portal listener unavailable."); await db.$disconnect(); process.exit(1);});

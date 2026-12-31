@@ -868,6 +868,21 @@ def main():
                     assert page.locator("aside").bounding_box()["y"] < page.locator(".signin-panel").bounding_box()["y"]
                 if screenshots and width == 390:
                     page.screenshot(path=str(output / "portal-login-mobile.png"), animations="disabled", full_page=True)
+            # Signed-out first paint follows the system dark preference without
+            # persisting a value or changing the approved light login captures.
+            dark = browser.new_context(viewport={"width":1600,"height":1066}, color_scheme="dark", reduced_motion="reduce")
+            dark_page = dark.new_page()
+            dark_page.on("pageerror", lambda error: errors.append(str(error)))
+            dark_page.route("**/*", intercept)
+            dark_page.goto(origin+"/login",wait_until="networkidle")
+            dark_page.get_by_role("button",name="Sign in",exact=True).wait_for()
+            assert dark_page.evaluate("document.documentElement.dataset.theme")=="dark"
+            assert dark_page.evaluate("localStorage.getItem('vsph-portal-theme')") is None
+            assert dark_page.locator("#email").evaluate("e=>getComputedStyle(e,'::placeholder').color")=="rgb(169, 189, 212)"
+            assert "vsph-logo-dark.svg" in dark_page.locator('img[src="/branding/vsph-logo.svg"]').first.evaluate("e=>getComputedStyle(e).content")
+            if screenshots:
+                dark_page.screenshot(path=str(output/"portal-login-dark.png"),animations="disabled",full_page=True)
+            dark.close()
             assert not errors, errors
             assert not external, external
             assert not writes, writes

@@ -1,10 +1,14 @@
 import express from "express";
 import {randomBytes} from "node:crypto";
+import {issueAccountLink} from "./account-actions.js";
+import {validMailbox} from "./account-email.js";
+import {reserve} from "./rate.js";
 import {normalizeEmail,validEmail,hashPassword} from "./security.js";
 import {isBuiltin,validKey,validNewAppKey,validCustomLaunchPath,launchPathFor} from "./registry.js";
 import {roles,plainText,strongPassword,serializable,wouldLockout,usableSuperadmin,managementUser,managementDates,creationTimes,hasChanges} from "./management-policy.js";
 import {actorSnapshot,auditEvent,auditChanges,appendAudit,auditQuery,auditPage,failedTarget,
   userTarget,orgTarget,appTarget,memberTarget,orgAppTarget,directTarget,scopedTarget} from "./audit.js";
+import {revokeSsoBindings} from "./sso.js";
 
 class RequestError extends Error {
   constructor(status,code){super(code);this.status=status;this.code=code;}
@@ -16,12 +20,12 @@ const conflict=()=>fail(409,"conflict");
 const done=(body,status=200,events=[])=>({status,body,events});
 const empty=(events=[])=>done(null,204,events);
 const timestamps={createdAt:true,updatedAt:true};
-const userSelect={id:true,email:true,displayName:true,role:true,active:true,mustChangePassword:true,...timestamps};
+const userSelect={id:true,email:true,displayName:true,role:true,active:true,mustChangePassword:true,sessionVersion:true,...timestamps};
 const appSelect={key:true,name:true,description:true,launchPath:true,enabled:true,...timestamps};
-const orgSelect={id:true,key:true,name:true,enabled:true,...timestamps};
+const orgSelect={id:true,key:true,name:true,enabled:true,brandMark:true,...timestamps};
 const managementApp=app=>({key:app.key,name:app.name,description:app.description,
   launch_path:launchPathFor(app),enabled:app.enabled,builtin:isBuiltin(app.key),...managementDates(app)});
-const managementOrg=org=>({id:org.id,key:org.key,name:org.name,enabled:org.enabled,...managementDates(org)});
+const managementOrg=org=>({id:org.id,key:org.key,name:org.name,enabled:org.enabled,brand_mark:org.brandMark==="vsph"?"vsph":null,...managementDates(org)});
 const membershipDto=({organizationId,userId})=>({organization_id:organizationId,user_id:userId});
 const orgAppDto=({organizationId,appKey})=>({organization_id:organizationId,app_key:appKey});
 const grantDto=({organizationId,userId,appKey})=>({organization_id:organizationId??null,user_id:userId,app_key:appKey});
@@ -97,14 +101,28 @@ async function registry(tx,actor){
     memberships:memberships.map(membershipDto),organization_apps:organizationApps.map(orgAppDto),
     grants:[...direct,...scoped].map(grantDto)});
 }
-async function createUser(tx,actor,req){
-  const b=fields(req.body,["email","display_name"],["role"]);
+async function createUser(tx,actor,req,mailer,config){
+  const b=fields(req.body,["email","display_name"],["role","send_invitation"]);
   const address=email(b.email),displayName=text(b.display_name,100),newRole=Object.hasOwn(b,"role")?role(b.role):"user";
+  const invite=Object.hasOwn(b,"send_invitation")?bool(b.send_invitation):false;
+  if(invite&&!validMailbox(address))invalid();
+  if(invite&&!mailer.enabled)fail(503,"email_unavailable");
   if(await tx.user.findUnique({where:{email:address},select:{id:true}}))conflict();
   const temporary_password=temporaryPassword(address);
   const u=await tx.user.create({data:{email:address,displayName,role:newRole,
     passwordHash:await hashPassword(temporary_password),mustChangePassword:true,...creationTimes()},select:userSelect});
-  return done({user:managementUser(u),temporary_password},201,[auditEvent("user.created",userTarget(u),[{field:"role",to:u.role},{field:"active",to:u.active}])]);
+  const result=done({user:managementUser(u),...(invite?{user_id:actor.id}:{temporary_password})},201,[auditEvent("user.created",userTarget(u),[{field:"role",to:u.role},{field:"active",to:u.active}])]);
+  if(invite)result.delivery=await issueAccountLink(tx,config.secret,u,"invite");
+  return result;
+}
+async function resendInvitation(tx,actor,req,mailer,config){
+  // Explicit empty JSON body; never accept a caller-provided destination.
+  if(!req.body||typeof req.body!=="object"||Array.isArray(req.body)||Object.keys(req.body).length)invalid();
+  if(!mailer.enabled)fail(503,"email_unavailable");
+  const user=await getUser(tx,id(req.params.id));
+  if(!user.active||!user.mustChangePassword)conflict();
+  if(!validMailbox(user.email))invalid();
+  return {...done({user_id:actor.id}),delivery:await issueAccountLink(tx,config.secret,user,"invite")};
 }
 async function updateUser(tx,actor,req){
   const b=fields(req.body,[],["display_name","role","active"]);
@@ -140,6 +158,7 @@ async function updateOrg(tx,actor,req){
   if(Object.hasOwn(b,"enabled"))patch.enabled=bool(b.enabled);
   if(!hasChanges(o,patch))return done({organization:managementOrg(o)});
   const updated=await tx.organization.update({where:{id:o.id},data:{...patch,updatedAt:new Date()},select:orgSelect});
+  if(o.enabled&&!updated.enabled)await revokeSsoBindings(tx,{organizationId:o.id});
   return done({organization:managementOrg(updated)},200,[auditEvent("organization.updated",orgTarget(updated),auditChanges(o,patch))]);
 }
 async function createApp(tx,actor,req){
@@ -167,6 +186,7 @@ async function updateApp(tx,actor,req){
   if(combined.enabled&&!launchPathFor(combined))invalid();
   if(!hasChanges(a,patch))return done({app:managementApp(a)});
   const updated=await tx.application.update({where:{key:a.key},data:{...patch,updatedAt:new Date()},select:appSelect});
+  if(a.enabled&&!updated.enabled)await revokeSsoBindings(tx,{appKey:a.key});
   return done({app:managementApp(updated)},200,[auditEvent("application.updated",appTarget(updated),auditChanges(a,patch))]);
 }
 async function membership(tx,actor,req,add){
@@ -185,6 +205,7 @@ async function membership(tx,actor,req,add){
   const scoped=await tx.organizationGrant.findMany({where:pair,select:{appKey:true},orderBy:{appKey:"asc"}});
   const deleted=await tx.organizationMembership.deleteMany({where:pair});
   if(!deleted.count)return empty();
+  await revokeSsoBindings(tx,{organizationId,userId});
   return empty([auditEvent("membership.removed",t),
     ...scoped.map(g=>auditEvent("scoped_grant.removed",scopedTarget(o,u,{key:g.appKey}),[{field:"cascade_membership"}]))]);
 }
@@ -203,6 +224,7 @@ async function organizationApp(tx,actor,req,add){
     orderBy:{userId:"asc"}});
   const deleted=await tx.organizationApplication.deleteMany({where:pair});
   if(!deleted.count)return empty();
+  await revokeSsoBindings(tx,{organizationId,appKey});
   return empty([auditEvent("organization_application.removed",t),
     ...scoped.map(g=>auditEvent("scoped_grant.removed",scopedTarget(o,g.membership.user,a),[{field:"cascade_availability"}]))]);
 }
@@ -218,6 +240,7 @@ async function directGrant(tx,actor,req,add){
     return empty([auditEvent("direct_grant.added",t)]);
   }
   const deleted=(await tx.grant.deleteMany({where:pair})).count;
+  if(deleted)await revokeSsoBindings(tx,{userId,appKey});
   return empty(deleted?[auditEvent("direct_grant.removed",t)]:[]);
 }
 async function organizationGrant(tx,actor,req,add){
@@ -234,6 +257,7 @@ async function organizationGrant(tx,actor,req,add){
     return empty([auditEvent("scoped_grant.added",t)]);
   }
   const deleted=(await tx.organizationGrant.deleteMany({where:triple})).count;
+  if(deleted)await revokeSsoBindings(tx,{organizationId,userId,appKey});
   return empty(deleted?[auditEvent("scoped_grant.removed",t)]:[]);
 }
 
@@ -280,6 +304,7 @@ async function bulkStatus(tx,actor,req,type){
       const result=await tx.organization.updateMany({where:{id:{in:changed.map(o=>o.id)},enabled:!enabled},
         data:{enabled,updatedAt:new Date()}});
       if(result.count!==changed.length)conflict();
+      if(!enabled)await revokeSsoBindings(tx,{organizationIds:changed.map(o=>o.id)});
     }
     return bulkResult(actor,rows,changed,changed.map(o=>auditEvent("organization.updated",orgTarget(o),
       auditChanges(o,{enabled}))));
@@ -298,6 +323,7 @@ async function bulkStatus(tx,actor,req,type){
     const result=await tx.application.updateMany({where:{key:{in:changed.map(a=>a.key)},enabled:!enabled},
       data:{enabled,updatedAt:new Date()}});
     if(result.count!==changed.length)conflict();
+    if(!enabled)for(const app of changed)await revokeSsoBindings(tx,{appKey:app.key});
   }
   return bulkResult(actor,rows,changed,changed.map(a=>auditEvent("application.updated",appTarget(a),
     auditChanges(a,{enabled}))));
@@ -312,7 +338,7 @@ async function readAudit(tx,actor,req){
   return done(page);
 }
 
-export function registerManagement(app,db,principal,csrfRequired) {
+export function registerManagement(app,db,principal,csrfRequired,mailer={enabled:false},config) {
   const base="/portal-api/manage";
   const withActor=(handler,{body=false,mutation=false,query=false,audit=null}={})=>async(req,res)=>{
     let verified=null,result;
@@ -350,12 +376,28 @@ export function registerManagement(app,db,principal,csrfRequired) {
     }
     // A post-commit response/delivery error must never create a contradictory
     // failed-mutation record: the transaction's business action already won.
+    if(result.delivery){
+      const invitation_status=await mailer.deliver(result.delivery);
+      return res.status(result.status).json({...result.body,invitation_status});
+    }
     return result.status===204?res.status(204).end():res.status(result.status).json(result.body);
   };
   const jsonType=(req,res,next)=>req.is("application/json")?next():res.status(415).json({code:"invalid_request"});
   const json=express.json({limit:8192,strict:true});
   const operation=(method,route,action)=>({action,operation:method.toUpperCase()+" "+base+route});
-  const write=(method,route,handler,action)=>app[method](base+route,csrfRequired,jsonType,json,
+  const invitationRate=(force=false)=>async(req,res,next)=>{
+    if((!force&&req.body?.send_invitation!==true)||!mailer.enabled)return next();
+    const actor=await principal(req,res);
+    if(!actor||actor.mustChangePassword||actor.role!=="superadmin")return next();
+    const subjects=[["invite-peer",req.ip||"unknown",30],["invite-actor",String(actor.id),15]];
+    if(force)subjects.push(["invite-target",String(req.params.id),5]);
+    for(const [kind,subject,limit] of subjects){
+      const retry=await reserve(db,config.secret,kind,subject,limit);
+      if(retry)return res.set("Retry-After",String(retry)).status(429).json({code:"rate_limited"});
+    }
+    return next();
+  };
+  const write=(method,route,handler,action,...before)=>app[method](base+route,csrfRequired,jsonType,json,...before,
     withActor(handler,{body:true,mutation:true,audit:operation(method,route,action)}));
   const link=(route,handler,type)=>{
     for(const method of ["put","delete"])app[method](base+route,csrfRequired,
@@ -367,7 +409,12 @@ export function registerManagement(app,db,principal,csrfRequired) {
   write("patch","/bulk-status/users",(tx,actor,req)=>bulkStatus(tx,actor,req,"users"),"user.updated");
   write("patch","/bulk-status/organizations",(tx,actor,req)=>bulkStatus(tx,actor,req,"organizations"),"organization.updated");
   write("patch","/bulk-status/apps",(tx,actor,req)=>bulkStatus(tx,actor,req,"apps"),"application.updated");
-  write("post","/users",createUser,"user.created");write("patch","/users/:id",updateUser,"user.updated");
+  write("post","/users",(tx,actor,req)=>createUser(tx,actor,req,mailer,config),"user.created",invitationRate());
+  // Token issuance is not a user field/grant mutation. It is not falsely
+  // represented as a successful user.updated audit event.
+  app.post(base+"/users/:id/invitation",csrfRequired,jsonType,json,invitationRate(true),
+    withActor((tx,actor,req)=>resendInvitation(tx,actor,req,mailer,config),{body:true,mutation:true}));
+  write("patch","/users/:id",updateUser,"user.updated");
   write("post","/organizations",createOrg,"organization.created");write("patch","/organizations/:id",updateOrg,"organization.updated");
   write("post","/apps",createApp,"application.created");write("patch","/apps/:appKey",updateApp,"application.updated");
   link("/organizations/:orgId/members/:userId",membership,"membership");

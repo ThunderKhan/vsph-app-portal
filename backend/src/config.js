@@ -1,5 +1,7 @@
 import { readFileSync } from "node:fs";
 import { isIP } from "node:net";
+import {readSsoConfig} from "./sso-config.js";
+import { emailConfig } from "./account-email.js";
 
 const required = (env, key) => {
   if (!env[key]) throw new Error(`Configure ${key} for the separate portal service.`);
@@ -86,8 +88,9 @@ export function serverConfig(env = process.env) {
   }
   return {
     local, compose, bindHost:kind==="local"?"127.0.0.1":"0.0.0.0", secret, port, origins, hosts, proxy,
+    sso:readSsoConfig(env,{local,origins,secret}),
     sessionName: (local ? "local-" : "__Secure-") + "vsph-portal-session",
     csrfName: (local ? "local-" : "__Secure-") + "vsph-portal-csrf",
-    ipLimit: 60, identifierLimit: 10
+    ipLimit: 60, identifierLimit: 10, email:emailConfig(env,local,origins)
   };
 }

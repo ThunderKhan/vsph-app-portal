@@ -2,6 +2,13 @@ export const LOGIN_PATH = '/login'
 export const DASHBOARD_PATH = '/dashboard'
 export const PASSWORD_CHANGE_PATH = '/change-password'
 export const AUDIT_LOG_PATH = '/audit-log'
+export const FORGOT_PASSWORD_PATH='/auth/forgot-password'
+export const EMAIL_LINK_ROUTES=['/auth/invite','/auth/reset-password','/auth/confirm-email'] as const
+export type EmailLinkRoute=typeof EMAIL_LINK_ROUTES[number]
+export type EmailAuthRoute=EmailLinkRoute|typeof FORGOT_PASSWORD_PATH
+export function isEmailLinkRoute(path:string):path is EmailLinkRoute{return EMAIL_LINK_ROUTES.includes(path as EmailLinkRoute)}
+export function isEmailAuthRoute(path:string):path is EmailAuthRoute{return path===FORGOT_PASSWORD_PATH||isEmailLinkRoute(path)}
+export function emailLinkToken(path:string,fragment:string):string|null{if(!isEmailLinkRoute(path))return null;return /^#token=([0-9a-f]{64})$/.exec(fragment)?.[1]??null}
 export const ADMIN_ROUTES = ['/admin', '/admin/applications', '/admin/users'] as const
 export type AdminSectionRoute = typeof ADMIN_ROUTES[number]
 export type AdminUserRoute = `/admin/users/${number}`
@@ -10,7 +17,7 @@ export type AdminAppRoute = `/admin/applications/${string}`
 export type AdminRoute = AdminSectionRoute | AdminUserRoute | AdminOrganizationRoute | AdminAppRoute
 export const DASHBOARD_ROUTES = ['/dashboard', '/apps', '/recent', '/profile', '/settings', AUDIT_LOG_PATH, ...ADMIN_ROUTES] as const
 export type DashboardRoute = typeof DASHBOARD_ROUTES[number] | AdminRoute
-export type PortalRoute = typeof LOGIN_PATH | typeof PASSWORD_CHANGE_PATH | DashboardRoute
+export type PortalRoute = typeof LOGIN_PATH | typeof PASSWORD_CHANGE_PATH | DashboardRoute | EmailAuthRoute
 
 export function adminUserId(path: string): number | null {
   const match = /^\/admin\/users\/([1-9]\d*)$/.exec(path)
@@ -56,14 +63,14 @@ export function portalRoute(path: string): PortalRoute | null {
   // Old bookmarked access page is replaced by user-specific access details.
   if (canonical === '/admin/access') return '/admin/users'
   if (isAdminUserRoute(canonical)||isAdminOrganizationRoute(canonical)||isAdminAppRoute(canonical)) return canonical
-  return canonical === LOGIN_PATH || canonical === PASSWORD_CHANGE_PATH || DASHBOARD_ROUTES.includes(canonical as typeof DASHBOARD_ROUTES[number]) ? canonical as PortalRoute : null
+  return canonical === LOGIN_PATH || canonical === PASSWORD_CHANGE_PATH || isEmailAuthRoute(canonical) || DASHBOARD_ROUTES.includes(canonical as typeof DASHBOARD_ROUTES[number]) ? canonical as PortalRoute : null
 }
 
 export function routeTitle(path: PortalRoute) {
   if (isAdminUserRoute(path)) return 'Edit user'
   if (isAdminOrganizationRoute(path)) return 'Edit organization'
   if (isAdminAppRoute(path)) return 'Edit app'
-  return ({ '/login': 'Sign in', '/dashboard': 'For you', '/apps': 'All apps', '/recent': 'Recent', '/profile': 'Profile', '/settings': 'Settings', '/audit-log': 'Audit log', '/change-password': 'Change password', '/admin': 'Organizations', '/admin/applications': 'Applications', '/admin/users': 'Users' } as const)[path]
+  return ({ '/login': 'Sign in', '/dashboard': 'For you', '/apps': 'All apps', '/recent': 'Recent', '/profile': 'Profile', '/settings': 'Settings', '/audit-log': 'Audit log', '/auth/forgot-password':'Reset password', '/auth/invite':'Set your password', '/auth/reset-password':'Reset your password', '/auth/confirm-email':'Confirm email', '/change-password': 'Change password', '/admin': 'Organizations', '/admin/applications': 'Applications', '/admin/users': 'Users' } as const)[path]
 }
 
 export function setPortalRoute(path: PortalRoute, replace = true) {

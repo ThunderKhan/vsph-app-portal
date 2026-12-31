@@ -51,9 +51,10 @@ type LoginProps = {
   notice?: string | null
   onRetry: () => void
   onSignIn: (credentials: SignInCredentials) => Promise<SignInResult>
+  onForgotPassword?:()=>void
 }
 
-function SignInForm({ checking, connectionError, notice, onRetry, onSignIn }: LoginProps) {
+function SignInForm({ checking, connectionError, notice, onRetry, onSignIn,onForgotPassword }: LoginProps) {
   const [showPassword, setShowPassword] = useState(false)
   const [rememberMe, setRememberMe] = useState(false)
   const [pending, setPending] = useState(false)
@@ -153,7 +154,7 @@ function SignInForm({ checking, connectionError, notice, onRetry, onSignIn }: Lo
         <FieldError field="password" message={errors.password} />
       </div>
 
-      <BounceCheckbox id="remember" label="Remember me" checked={rememberMe} onChange={setRememberMe} disabled={disabled} />
+      {onForgotPassword?<div className="signin-remember-row"><BounceCheckbox id="remember" label="Remember me" checked={rememberMe} onChange={setRememberMe} disabled={disabled} /><button className="text-action" type="button" disabled={disabled} onClick={onForgotPassword}>Forgot password?</button></div>:<BounceCheckbox id="remember" label="Remember me" checked={rememberMe} onChange={setRememberMe} disabled={disabled} />}
 
       <button className="primary-action" type="submit" disabled={disabled}>{pending ? 'Signing in…' : 'Sign in'}</button>
 

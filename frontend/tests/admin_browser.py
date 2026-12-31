@@ -9,6 +9,7 @@ and PLAYWRIGHT_CHROMIUM_EXECUTABLE; all captures exclude credentials.
 import os, pathlib, subprocess, time, urllib.request, urllib.parse, secrets, re, tempfile
 from playwright.sync_api import sync_playwright
 from audit_smoke import audit_browser_smoke
+from profile_setup_smoke import profile_setup_smoke
 from admin_bulk_smoke import admin_bulk_smoke
 from record_export_smoke import record_export_browser_smoke
 F=pathlib.Path(__file__).resolve().parents[1]
@@ -73,6 +74,7 @@ with tempfile.TemporaryDirectory() as tmp:
                     mark.wait_for()
                     assert mark.get_attribute('aria-hidden')=='true' and mark.get_attribute('focusable')=='false'
                     return mark.get_attribute('data-mark-variant'),mark.inner_html()
+                profile_setup_smoke(owner,q,origin,logins['user']['id'])
                 open_page('/admin','Organizations')
                 nav=q.get_by_role('navigation',name='Main navigation')
                 disclosure=nav.get_by_role('button',name='Administration',exact=True)
@@ -82,10 +84,14 @@ with tempfile.TemporaryDirectory() as tmp:
                 assert nav.get_by_role('link',name='Organizations',exact=True).get_attribute('aria-current')=='page'
                 assert not q.locator('.admin-tabs').count()
                 assert q.get_by_role('button',name='Add organization',exact=True).count()==1
-                q.locator('.admin-list-empty .admin-empty-illustration').wait_for()
-                assert q.locator('.admin-list-empty .admin-empty-illustration').count()==1
+                default_org=next(o for o in snap()['organizations'] if o['key']=='vsph')
+                assert default_org['name']=='VSPH Global' and default_org['brand_mark']=='vsph'
+                assert not any(m['organization_id']==default_org['id'] for m in snap()['memberships'])
+                default_mark=q.get_by_role('row',name=re.compile('VSPH')).locator('img[data-brand-mark=vsph]')
+                default_mark.wait_for();assert default_mark.get_attribute('src')=='/branding/vsph-mark.svg'
+                assert not q.locator('.admin-list-empty').count()
                 assert not q.get_by_text('Groups for portal membership and application availability.',exact=True).count()
-                shot(q,'empty-organizations.png')
+                shot(q,'default-vsph-organization.png')
                 q.get_by_role('button',name='Add organization',exact=True).click();d=dialog()
                 d.get_by_label('Organization key').fill('synthetic-team');d.get_by_label('Organization name').fill('Synthetic Learning Team')
                 submit(d,'Add organization');d.wait_for(state='hidden');q.get_by_role('row',name=re.compile('Synthetic Learning Team')).wait_for()

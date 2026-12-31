@@ -7,11 +7,12 @@ export const auditActions = {
   'membership.added':'Add member','membership.removed':'Remove member',
   'organization_application.added':'Make app available','organization_application.removed':'Remove app availability',
   'direct_grant.added':'Grant direct access','direct_grant.removed':'Revoke direct access',
-  'scoped_grant.added':'Grant organization access','scoped_grant.removed':'Revoke organization access'
+  'scoped_grant.added':'Grant organization access','scoped_grant.removed':'Revoke organization access',
+  'sso_binding.created':'Bind product identity','sso_binding.updated':'Update product binding','sso_client.updated':'Update SSO client'
 } as const
 export const auditTargets = {
   user:'User',organization:'Organization',application:'Application',membership:'Membership',
-  organization_application:'App availability',direct_grant:'Direct grant',scoped_grant:'Organization grant'
+  organization_application:'App availability',direct_grant:'Direct grant',scoped_grant:'Organization grant',sso_binding:'Product identity binding',sso_client:'SSO client'
 } as const
 export type AuditAction=keyof typeof auditActions
 export type AuditTarget=keyof typeof auditTargets
@@ -20,7 +21,7 @@ export type AuditOutcome='success'|'failure'
 export type AuditFilters={action?:AuditAction;target_type?:AuditTarget;actor_id?:number;status_kind?:AuditStatusKind;status_code?:number;outcome?:AuditOutcome}
 export const auditChanges = {
   name:'Name',description:'Description',launch_path:'Portal entry path',display_name:'Display name',
-  password:'Password',sessions_revoked:'Sessions revoked',cascade_membership:'Membership removal',cascade_availability:'App availability removal',
+  password:'Password',sessions_revoked:'Sessions revoked',binding_identity:'Product identity binding',cascade_membership:'Membership removal',cascade_availability:'App availability removal',
   role:'Role',active:'Account status',enabled:'Availability'
 } as const
 type ChangeField=keyof typeof auditChanges
@@ -35,11 +36,11 @@ export type AuditEvent={
 export type AuditPage={user_id:number;as_of_id:number;events:AuditEvent[];next_before_id:number|null}
 
 const MAX_ID=2147483647
-const markers=new Set<ChangeField>(['name','description','launch_path','display_name','password','sessions_revoked','cascade_membership','cascade_availability'])
+const markers=new Set<ChangeField>(['name','description','launch_path','display_name','password','sessions_revoked','binding_identity','cascade_membership','cascade_availability'])
 const roles=new Set(['user','admin','superadmin'])
 const reasons={
   invalid_request:'Invalid request',not_found:'Record not found',conflict:'Conflicting change',last_superadmin:'Last super admin protected',self_disable:'Current account protected',
-  unavailable:'Service unavailable'
+  unavailable:'Service unavailable',email_unavailable:'Email unavailable'
 } as const
 export const auditReasonLabel=(reason:string|null)=>reason&&Object.hasOwn(reasons,reason)?reasons[reason as keyof typeof reasons]:null
 const httpOperations:Record<AuditAction,string[]> = {
@@ -57,12 +58,14 @@ const httpOperations:Record<AuditAction,string[]> = {
   'direct_grant.removed':['DELETE /portal-api/manage/users/:userId/grants/:appKey'],
   'scoped_grant.added':['PUT /portal-api/manage/organizations/:orgId/members/:userId/apps/:appKey'],
   'scoped_grant.removed':['DELETE /portal-api/manage/organizations/:orgId/members/:userId/apps/:appKey','DELETE /portal-api/manage/organizations/:orgId/members/:userId','DELETE /portal-api/manage/organizations/:orgId/apps/:appKey'],
+  'sso_binding.created':[],'sso_binding.updated':[],'sso_client.updated':[],
 }
-const exitOperations:Record<string,AuditAction> = {
+const exitOperations:Record<string,AuditAction|AuditAction[]> = {
   'operator create':'user.created','operator grant':'direct_grant.added','operator revoke':'direct_grant.removed',
   'operator set-name':'user.updated','operator enable':'user.updated','operator disable':'user.updated',
   'operator revoke-sessions':'user.updated','operator change-password':'user.updated',
-  'operator enable-app':'application.updated','operator disable-app':'application.updated','bootstrap-local':'user.created'
+  'operator enable-app':'application.updated','operator disable-app':'application.updated','bootstrap-local':'user.created',
+  'sso-operator bind':['sso_binding.created','sso_binding.updated'],'sso-operator unbind':'sso_binding.updated','sso-operator enable-client':'sso_client.updated','sso-operator disable-client':'sso_client.updated'
 }
 
 function bad():never{throw new Error('Invalid audit response')}
@@ -111,19 +114,21 @@ function event(value:unknown):AuditEvent {
   const r=obj(e.status),kind=enumOf(r.kind,['http','exit'] as const)
   if(typeof r.code!=='number'||!Number.isSafeInteger(r.code)||(kind==='http'?(r.code<200||r.code>599):(r.code<0||r.code>255)))return bad()
   const a=actor(e.actor),reason=e.reason_code===null?null:enumOf(e.reason_code,Object.keys(reasons))
-  if(typeof e.operation!=='string'||(kind==='http'?!httpOperations[action].includes(e.operation):(!Object.hasOwn(exitOperations,e.operation)||exitOperations[e.operation]!==action)))return bad()
+  if(typeof e.operation!=='string')return bad()
+  const exitAllowed=Object.hasOwn(exitOperations,e.operation)?exitOperations[e.operation]:undefined
+  if(kind==='http'?!httpOperations[action].includes(e.operation):!(Array.isArray(exitAllowed)?exitAllowed.includes(action):exitAllowed===action))return bad()
   const t=target(e.target,action),c=changes(e.changes)
-  const expectedActor=e.operation==='bootstrap-local'?'system':e.operation.startsWith('operator ')?'operator':'user'
+  const expectedActor=e.operation==='bootstrap-local'?'system':(e.operation.startsWith('operator ')||e.operation.startsWith('sso-operator '))?'operator':'user'
   if(expectedActor!==a.kind)return bad()
   const u=t.user_id,o=t.organization_id,k=t.app_key
-  const expectedId={user:u!==null&&o===null&&k===null?String(u):null,organization:o!==null&&u===null&&k===null?String(o):null,application:k!==null&&u===null&&o===null?k:null,membership:o!==null&&u!==null&&k===null?`${o}:${u}`:null,organization_application:o!==null&&u===null&&k!==null?`${o}:${k}`:null,direct_grant:o===null&&u!==null&&k!==null?`${u}:${k}`:null,scoped_grant:o!==null&&u!==null&&k!==null?`${o}:${u}:${k}`:null}[t.type]
+  const expectedId={user:u!==null&&o===null&&k===null?String(u):null,organization:o!==null&&u===null&&k===null?String(o):null,application:k!==null&&u===null&&o===null?k:null,membership:o!==null&&u!==null&&k===null?`${o}:${u}`:null,organization_application:o!==null&&u===null&&k!==null?`${o}:${k}`:null,direct_grant:o===null&&u!==null&&k!==null?`${u}:${k}`:null,scoped_grant:o!==null&&u!==null&&k!==null?`${o}:${u}:${k}`:null,sso_binding:o!==null&&u!==null&&(k==='crm'||k==='lms')?`${o}:${u}:${k}`:null,sso_client:u===null&&o===null&&(k==='crm'||k==='lms')?'vsph-'+k:null}[t.type]
   const expectedHttp=action.endsWith('.created')?201:action.endsWith('.updated')?200:204
-  const failedLabel={user:'User',organization:'Organization',application:'Application',membership:'Membership',organization_application:'Organization application',direct_grant:'Direct grant',scoped_grant:'Scoped grant'}[t.type]
+  const failedLabel={user:'User',organization:'Organization',application:'Application',membership:'Membership',organization_application:'Organization application',direct_grant:'Direct grant',scoped_grant:'Scoped grant',sso_binding:'Product identity binding',sso_client:'SSO client'}[t.type]
 
   if(outcome==='success'){
     if(reason!==null||t.id===null||t.id!==expectedId||(kind==='http'?a.kind!=='user'||r.code!==expectedHttp:a.kind==='user'||r.code!==0))return bad()
   }else{
-    const reasonCodes:Record<number,string[]>={400:['invalid_request'],404:['not_found'],409:['conflict','last_superadmin','self_disable'],503:['unavailable']}
+    const reasonCodes:Record<number,string[]>={400:['invalid_request'],404:['not_found'],409:['conflict','last_superadmin','self_disable'],503:['unavailable','email_unavailable']}
     if(a.kind!=='user'||kind!=='http'||reason===null||!reasonCodes[r.code]?.includes(reason)||c.length||t.id!==null||t.user_id!==null||t.organization_id!==null||t.app_key!==null||t.label!==failedLabel)return bad()
   }
   return {id:id(e.id),occurred_at:date(e.occurred_at),actor:a,action,operation:e.operation,target:t,changes:c,status:{kind,code:r.code},outcome,reason_code:reason}

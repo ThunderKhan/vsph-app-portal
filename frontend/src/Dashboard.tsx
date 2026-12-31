@@ -1,6 +1,6 @@
-import { useCallback, useEffect, useId, useRef, useState, type FormEvent, type KeyboardEvent, type MouseEvent, type ReactNode, type RefObject } from 'react'
-import { getApps, getFrequentApps, getSession, isExpired, launchApp, PortalActorMismatchError, PortalApiError, signOut } from './portal-api'
-import type { AuthenticatedSession, FrequentApp, PortalApp, PortalSession } from './portal-api'
+import { useCallback, useEffect, useId, useLayoutEffect, useRef, useState, type FormEvent, type KeyboardEvent, type MouseEvent, type ReactNode, type RefObject } from 'react'
+import { getApps, getFrequentApps, getLaunchContexts, getSession, isExpired, launchApp, PortalActorMismatchError, PortalApiError, signOut } from './portal-api'
+import type { AuthenticatedSession, FrequentApp, LaunchContext, PortalApp, PortalSession, SignInResult } from './portal-api'
 import { AUDIT_LOG_PATH, adminSectionRoute, isAdminRoute, type DashboardRoute } from './portal-routes'
 import { SidebarIcon } from '@phosphor-icons/react/Sidebar'
 import { SidebarSimpleIcon } from '@phosphor-icons/react/SidebarSimple'
@@ -19,6 +19,8 @@ import { ListChecksIcon } from '@phosphor-icons/react/ListChecks'
 import Administration from './Administration'
 import AuditLog from './AuditLog'
 import AccountAvatar from './SharedAccountAvatar'
+import {ProfilePage,SettingsPage} from './AccountPages'
+import LaunchContextDialog from './LaunchContextDialog'
 
 // Official local Phosphor 2.1.10 (MIT). Direct imports keep the rest of
 // its icon catalogue out of the bundle. All icons inherit the existing
@@ -203,34 +205,19 @@ function Welcome({ go }: { go: () => void }) {
   </section>
 }
 
-function Profile({ session }: { session: AuthenticatedSession }) {
-  const role = { superadmin: 'Super admin', admin: 'Admin', user: 'User' }[session.user.role]
-  return <section className="dashboard-page" aria-labelledby="profile-heading"><h1 id="profile-heading">Profile</h1><div className="dashboard-profile"><AccountAvatar userId={session.user.id} /><dl><dt>Email</dt><dd>{session.user.email}</dd><dt>Role</dt><dd>{role}</dd></dl></div></section>
-}
-
-function Settings({ searchModifier }: { searchModifier: 'Ctrl' | '⌘' }) {
-  return <section className="dashboard-page" aria-labelledby="settings-heading">
-    <h1 id="settings-heading">Settings</h1>
-    <div className="dashboard-settings-panel">
-      <h2>Keyboard shortcuts</h2>
-      <dl className="dashboard-shortcuts">
-        <div><dt>Search apps</dt><dd><kbd aria-label={searchModifier === '⌘' ? 'Command' : undefined}>{searchModifier}</kbd><span>+</span><kbd>K</kbd></dd></div>
-        <div><dt>Expand or collapse sidebar</dt><dd><kbd>Ctrl</kbd><span>+</span><kbd>Shift</kbd><span>+</span><kbd>S</kbd></dd></div>
-      </dl>
-      <p>If your browser uses these shortcuts, use the sidebar buttons instead. Account settings aren’t available in the portal.</p>
-    </div>
-  </section>
-}
-
-export default function Dashboard({ session, route, onNavigate, refreshSession, sessionNotice, desktopCollapsed, onDesktopCollapsed }: {
+export default function Dashboard({ session, route, onNavigate, refreshSession, sessionNotice, desktopCollapsed, onDesktopCollapsed,onSaveName,onChangePassword,onEmailChange }: {
   session: AuthenticatedSession; route: DashboardRoute; onNavigate: (route: DashboardRoute) => void;
-  refreshSession: (message?: string) => void; sessionNotice: string | null; desktopCollapsed: boolean; onDesktopCollapsed: (collapsed: boolean) => void
+  refreshSession: (message?: string) => void; sessionNotice: string | null; desktopCollapsed: boolean; onDesktopCollapsed: (collapsed: boolean) => void;onSaveName:(name:string)=>Promise<SignInResult>;onChangePassword:(current:string,next:string)=>Promise<SignInResult>;onEmailChange:(email:string,password:string)=>Promise<SignInResult>
 }) {
   const [catalog, setCatalog] = useState<Catalog>({ kind: 'loading' })
   const [revision, setRevision] = useState(0)
   const [notice, setNotice] = useState<string | null>(sessionNotice)
   const [busy, setBusy] = useState<string | null>(null)
   const action = useRef<string | null>(null)
+  const [launchChoice,setLaunchChoice]=useState<{key:string;name:string;contexts:LaunchContext[]}|null>(null)
+  const launchEpoch=useRef(0),launchTrigger=useRef<HTMLElement|null>(null)
+  useLayoutEffect(()=>{launchEpoch.current++;setLaunchChoice(null);return()=>{launchEpoch.current++}},[route,session])
+  useEffect(()=>{function abandon(){launchEpoch.current++;setLaunchChoice(null)}function hidden(){if(document.visibilityState==='hidden')abandon()}document.addEventListener('visibilitychange',hidden);window.addEventListener('pagehide',abandon);return()=>{document.removeEventListener('visibilitychange',hidden);window.removeEventListener('pagehide',abandon)}},[])
   const [query, setQuery] = useState('')
   const applePlatform = isApplePlatform()
   const searchModifier = applePlatform ? '⌘' : 'Ctrl'
@@ -353,22 +340,49 @@ export default function Dashboard({ session, route, onNavigate, refreshSession, 
   }, [narrow, mobileOpen, openSearch, toggleSidebar, applePlatform])
 
   function go(next: DashboardRoute, retainQuery = false) {
+    launchEpoch.current++;setLaunchChoice(null)
     if (!retainQuery) setQuery('')
     setMobileOpen(false)
     onNavigate(next)
     setFocusRevision(value => value + 1)
   }
-  async function launch(key: string) {
+  async function launch(key: string,chosen?:number) {
     if (action.current || catalog.kind !== 'ready' || !catalog.apps.some(app => app.key === key)) return
-    action.current = key; setBusy(key); setNotice(null)
+    const epoch=launchEpoch.current
+    if(chosen===undefined)launchTrigger.current=document.activeElement instanceof HTMLElement?document.activeElement:null
+    action.current = key;setBusy(key);setNotice(null);setLaunchChoice(null)
+    const stillCurrent=()=>launchEpoch.current===epoch&&document.visibilityState==='visible'
     try {
-      const current = await getSession()
-      if (!samePrincipal(session, current)) { refreshSession(); return }
-      window.location.assign(await launchApp(key, current.csrf_token))
-    } catch (error) {
-      if (isExpired(error) || (error instanceof PortalApiError && error.status === 403)) refreshSession()
-      else { setNotice(error instanceof PortalApiError && error.status === 404 ? 'This app is no longer available to your account.' : 'Couldn’t open the app. Try again.'); reload() }
-    } finally { action.current = null; setBusy(null) }
+      let current=await getSession()
+      if(!samePrincipal(session,current)){refreshSession();return}
+      if(!stillCurrent())return
+      const contexts=await getLaunchContexts(key,current.user.id)
+      current=await getSession()
+      if(!samePrincipal(session,current)){refreshSession();return}
+      if(!stillCurrent())return
+      let organizationId:number|undefined
+      if(contexts.mode==='sso'){
+        if(!contexts.contexts.length){setNotice('No organization connection is available for this app. Contact your organization’s administrator.');return}
+        if(chosen!==undefined){
+          if(!contexts.contexts.some(context=>context.organization_id===chosen)){setNotice('This organization connection is no longer available. Try again.');return}
+          organizationId=chosen
+        }else if(contexts.contexts.length>1){
+          setMobileOpen(false)
+          setLaunchChoice({key,name:catalog.apps.find(app=>app.key===key)!.name,contexts:contexts.contexts})
+          return
+        }else organizationId=contexts.contexts[0].organization_id
+      }else if(chosen!==undefined){setNotice('This app’s connection changed. Try again.');return}
+      if(!stillCurrent())return
+      const url=await launchApp(key,current.csrf_token,organizationId)
+      const confirmed=await getSession()
+      if(!samePrincipal(session,confirmed)){refreshSession();return}
+      if(stillCurrent())window.location.assign(url)
+    }catch(error){
+      if(isExpired(error)||(error instanceof PortalApiError&&error.status===403)||error instanceof PortalActorMismatchError)refreshSession()
+      else if(stillCurrent()){
+        setNotice(error instanceof PortalApiError&&error.code==='sso_mapping_required'?'No organization connection is available for this app. Contact your organization’s administrator.':error instanceof PortalApiError&&error.code==='sso_context_required'?'This app now requires an organization choice. Try again.':error instanceof PortalApiError&&error.status===404?'This app is no longer available to your account.':'Couldn’t open the app. Try again.');reload()
+      }
+    }finally{action.current=null;setBusy(null)}
   }
   async function logout() {
     if (action.current) return
@@ -385,7 +399,7 @@ export default function Dashboard({ session, route, onNavigate, refreshSession, 
   const matches = authorized.filter(app => `${app.name} ${app.key} ${app.description ?? ''}`.toLowerCase().includes(query.trim().toLowerCase()))
   const history = catalog.kind === 'ready' && busy !== 'logout' ? catalog.history : null
   const recent = history?.kind === 'ready' ? [...history.apps].sort((a,b) => Date.parse(b.last_visited_at) - Date.parse(a.last_visited_at) || a.key.localeCompare(b.key)) : []
-  const isBusy = busy !== null
+  const isBusy = busy !== null||launchChoice!==null
   const launchStatus = busy && busy !== 'logout' ? `Opening ${authorized.find(app => app.key === busy)?.name ?? 'app'}…` : ''
   function historyBody(items: FrequentApp[]) {
     if (catalog.kind === 'error') return <div className="dashboard-empty" role="alert">Couldn’t load your activity. <button className="text-action" type="button" onClick={reload}>Try again</button></div>
@@ -446,7 +460,8 @@ export default function Dashboard({ session, route, onNavigate, refreshSession, 
         <Welcome go={() => go('/apps')} />
         <section className="dashboard-section" aria-label="Your apps"><SectionHeader title="Your apps"><a className="dashboard-show-all" href="/apps" onClick={event => localNavigation(event, () => go('/apps'))}>Show all <span className="dashboard-show-all-icon"><Icon name="chevron" /></span></a></SectionHeader>{appBody(authorized)}</section>
         <section className="dashboard-section" aria-label="Frequently visited"><SectionHeader title="Frequently visited" />{historyBody(history?.kind === 'ready' ? history.apps : [])}</section>
-      </> : route === '/apps' ? <section className="dashboard-page" aria-labelledby="all-apps-heading"><h1 id="all-apps-heading">All apps</h1><div className="dashboard-filter-bar"><p className="dashboard-page-description">{query.trim() ? `Results for “${query.trim()}”` : 'Each app has its own sign-in.'}</p>{query.trim() && <button type="button" className="text-action" onClick={() => { setQuery(''); setFocusRevision(value => value + 1) }}>Clear search</button>}</div>{appBody(matches, Boolean(query.trim()))}</section> : route === '/recent' ? <section className="dashboard-page" aria-labelledby="recent-heading"><h1 id="recent-heading">Recent</h1><p className="dashboard-page-description">Apps you have opened through this portal, most recent first.</p>{historyBody(recent)}</section> : route === '/settings' ? <Settings searchModifier={searchModifier} /> : route===AUDIT_LOG_PATH && session.user.role==='superadmin' ? <AuditLog session={session} refreshSession={refreshSession}/> : isAdminRoute(route) && session.user.role==='superadmin' ? <Administration session={session} route={route} navigate={go} refreshSession={refreshSession} reloadCatalog={reload} /> : <Profile session={session} />)}
+      </> : route === '/apps' ? <section className="dashboard-page" aria-labelledby="all-apps-heading"><h1 id="all-apps-heading">All apps</h1><div className="dashboard-filter-bar"><p className="dashboard-page-description">{query.trim() ? `Results for “${query.trim()}”` : 'Choose an app to open it.'}</p>{query.trim() && <button type="button" className="text-action" onClick={() => { setQuery(''); setFocusRevision(value => value + 1) }}>Clear search</button>}</div>{appBody(matches, Boolean(query.trim()))}</section> : route === '/recent' ? <section className="dashboard-page" aria-labelledby="recent-heading"><h1 id="recent-heading">Recent</h1><p className="dashboard-page-description">Apps you have opened through this portal, most recent first.</p>{historyBody(recent)}</section> : route === '/settings' ? <SettingsPage searchModifier={searchModifier} /> : route===AUDIT_LOG_PATH && session.user.role==='superadmin' ? <AuditLog session={session} refreshSession={refreshSession}/> : isAdminRoute(route) && session.user.role==='superadmin' ? <Administration session={session} route={route} navigate={go} refreshSession={refreshSession} reloadCatalog={reload} /> : <ProfilePage session={session} onSaveName={onSaveName} onChangePassword={onChangePassword} onEmailChange={onEmailChange}/>)}
     </main>
+    {launchChoice&&<LaunchContextDialog appName={launchChoice.name} contexts={launchChoice.contexts} returnFocus={launchTrigger.current} onClose={()=>setLaunchChoice(null)} onChoose={id=>void launch(launchChoice.key,id)}/>}
   </div>
 }

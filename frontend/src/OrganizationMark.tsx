@@ -1,6 +1,7 @@
 // Four original, purely decorative geometric marks, not company logos.
 // Stable organization IDs select a variant; renaming never changes the mark.
-export default function OrganizationMark({ organizationId }: { organizationId: number }) {
+export default function OrganizationMark({ organizationId,brandMark }: { organizationId: number;brandMark?:'vsph'|null }) {
+  if(brandMark==='vsph')return <img className="admin-organization-mark" src="/branding/vsph-mark.svg" width="32" height="32" alt="" aria-hidden="true" data-brand-mark="vsph"/>
   const variant = (organizationId - 1) % 4
   return (
     <svg className="admin-organization-mark" viewBox="0 0 32 32" width="32" height="32"

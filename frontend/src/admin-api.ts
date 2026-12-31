@@ -2,7 +2,7 @@ import { isLaunchDestination, isRegistryKey, PortalActorMismatchError, PortalApi
 
 export type EntityDates = { created_at: string|null; updated_at: string|null }
 export type ManagedUser = EntityDates & { id: number; email: string; display_name: string | null; role: PortalRole; active: boolean; must_change_password: boolean }
-export type Organization = EntityDates & { id: number; key: string; name: string; enabled: boolean }
+export type Organization = EntityDates & { id: number; key: string; name: string; enabled: boolean;brand_mark:'vsph'|null }
 export type ManagedApp = EntityDates & { key: string; name: string; description: string; launch_path: string | null; enabled: boolean; builtin: boolean }
 export type Membership = { organization_id: number; user_id: number }
 export type OrganizationApp = { organization_id: number; app_key: string }
@@ -15,7 +15,8 @@ export type BulkStatusAction =
   | {kind:'bulkStatus';target:'users';ids:number[];active:boolean}
 export type ManagementAction =
   | BulkStatusAction
-  | { kind: 'createUser'; data: { email: string; display_name: string; role: PortalRole } }
+  | { kind: 'createUser'; data: { email: string; display_name: string; role: PortalRole;send_invitation?:boolean } }
+  | {kind:'resendInvitation';id:number}
   | { kind: 'updateUser'; id: number; data: { display_name?: string | null; role?: PortalRole; active?: boolean } }
   | { kind: 'createOrganization'; data: { key: string; name: string } }
   | { kind: 'updateOrganization'; id: number; data: { name?: string; enabled?: boolean } }
@@ -25,7 +26,7 @@ export type ManagementAction =
   | { kind: 'organizationApp'; orgId: number; appKey: string; add: boolean }
   | { kind: 'directGrant'; userId: number; appKey: string; add: boolean }
   | { kind: 'organizationGrant'; orgId: number; userId: number; appKey: string; add: boolean }
-export type ManagementResult = {kind:'bulkStatus';selected_count:number;changed_count:number;unchanged_count:number} | { kind: 'done' } | { kind: 'createdUser'; user: ManagedUser; temporaryPassword: string }
+export type ManagementResult = {kind:'bulkStatus';selected_count:number;changed_count:number;unchanged_count:number} | { kind: 'done' } | { kind: 'createdUser'; user: ManagedUser; temporaryPassword: string } | {kind:'invitedUser';user:ManagedUser;invitationStatus:'accepted'|'failed'} | {kind:'invitation';invitationStatus:'accepted'|'failed'}
 
 function record(value: unknown): Record<string, unknown> {
   if (typeof value !== 'object' || value === null || Array.isArray(value)) throw new Error('Invalid management response')
@@ -74,7 +75,8 @@ function user(value: unknown): ManagedUser {
 }
 function organization(value: unknown): Organization {
   const r = record(value)
-  return {...entityDates(r),id:id(r.id),key:key(r.key),name:str(r.name,80),enabled:bool(r.enabled)}
+  if(r.brand_mark!==undefined&&r.brand_mark!==null&&r.brand_mark!=='vsph')throw new Error('Invalid organization brand mark')
+  return {...entityDates(r),id:id(r.id),key:key(r.key),name:str(r.name,80),enabled:bool(r.enabled),brand_mark:r.brand_mark==='vsph'?'vsph':null}
 }
 function app(value: unknown): ManagedApp {
   const r = record(value), k = appIdentifier(r.key), path = r.launch_path === null ? null : str(r.launch_path,200), builtin = bool(r.builtin), enabled = bool(r.enabled)
@@ -108,6 +110,7 @@ export async function performManagement(action: ManagementAction, token: string,
       break
     }
     case 'createUser': path='/users';method='POST';data=action.data;break
+    case 'resendInvitation':path=`/users/${id(action.id)}/invitation`;method='POST';data={};break
     case 'updateUser': path=`/users/${id(action.id)}`;method='PATCH';data=action.data;break
     case 'createOrganization': path='/organizations';method='POST';data=action.data;break
     case 'updateOrganization': path=`/organizations/${id(action.id)}`;method='PATCH';data=action.data;break
@@ -132,9 +135,21 @@ export async function performManagement(action: ManagementAction, token: string,
     if (response.status!==201) throw new Error('Unconfirmed user creation')
     const result=record(await response.json()), created=user(result.user)
     if (!created.must_change_password || !created.active) throw new Error('Invalid newly created user')
+    if(action.data.send_invitation===true){
+      if(id(result.user_id)!==expectedUserId)throw new PortalActorMismatchError()
+      if(Object.hasOwn(result,'temporary_password')||(result.invitation_status!=='accepted'&&result.invitation_status!=='failed'))throw new Error('Unconfirmed invitation')
+      return {kind:'invitedUser',user:created,invitationStatus:result.invitation_status}
+    }
     // Never expose an untrusted/raw API body or put temporary credentials into
     // global state, logs, URLs, or persistent storage.
     return {kind:'createdUser',user:created,temporaryPassword:str(result.temporary_password,256)}
+  }
+  if(action.kind==='resendInvitation'){
+    if(response.status!==200)throw new Error('Unconfirmed invitation resend')
+    const result=record(await response.json())
+    if(id(result.user_id)!==expectedUserId)throw new PortalActorMismatchError()
+    if(result.invitation_status!=='accepted'&&result.invitation_status!=='failed')throw new Error('Unconfirmed invitation resend')
+    return {kind:'invitation',invitationStatus:result.invitation_status}
   }
   if ((method==='POST'&&response.status!==201)||(method==='PATCH'&&response.status!==200)||((method==='PUT'||method==='DELETE')&&response.status!==204)) throw new Error('Unconfirmed management action')
   return {kind:'done'}
@@ -142,6 +157,7 @@ export async function performManagement(action: ManagementAction, token: string,
 
 export function managementError(error: unknown): string {
   if (error instanceof PortalApiError) {
+    if(error.code==='email_unavailable')return 'Email invitations aren’t available. Try again when email delivery is configured.'
     if(error.code==='self_disable')return 'Your current account cannot be disabled. Deselect it and try again.'
     if (error.code==='last_superadmin') return 'Keep at least one active super admin who has completed the required password change.'
     if (error.status===409) return 'That entry already exists or changed. Refresh the list and try again.'

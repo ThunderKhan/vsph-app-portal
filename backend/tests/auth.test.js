@@ -1,6 +1,6 @@
 import assert from "node:assert/strict";
 import { before, after, beforeEach, test } from "node:test";
-import { randomBytes } from "node:crypto";
+import { randomBytes, createHash } from "node:crypto";
 import { request as nativeRequest } from "node:http";
 import { execFile } from "node:child_process";
 import { promisify } from "node:util";
@@ -9,6 +9,7 @@ import { createApp } from "../src/server.js";
 import { databaseConfig, serverConfig } from "../src/config.js";
 import { hashPassword, verifyPassword, sessionDigest } from "../src/security.js";
 import { reserve } from "../src/rate.js";
+import { readSsoConfig } from "../src/sso-config.js";
 
 const secret=randomBytes(48).toString("hex");
 const password=randomBytes(24).toString("hex");
@@ -83,10 +84,20 @@ before(async()=>{
   const port=server.address().port;
   address=`http://127.0.0.1:${port}`; config.hosts.add(`127.0.0.1:${port}`);
   assert.equal(await db.application.count({where:{key:{in:["crm","lms"]}}}),2);
+  const demo=await db.organization.findUniqueOrThrow({where:{key:"vsph"}});
+  assert.equal(demo.brandMark,"vsph");
+  assert.deepEqual((await db.organizationApplication.findMany({where:{organizationId:demo.id},select:{appKey:true},orderBy:{appKey:"asc"}})).map(a=>a.appKey),["crm","lms"]);
+  assert.equal(await db.organizationMembership.count({where:{organizationId:demo.id}}),0);
+  assert.equal(await db.organizationGrant.count({where:{organizationId:demo.id}}),0);
+  assert.deepEqual((await db.ssoClient.findMany({orderBy:{clientId:"asc"},select:{clientId:true,enabled:true}})),[
+    {clientId:"vsph-crm",enabled:false},{clientId:"vsph-lms",enabled:false}
+  ]);
 });
 beforeEach(async()=>{
   await db.$transaction([db.session.deleteMany(),db.organization.deleteMany(),db.grant.deleteMany(),db.user.deleteMany(),
     db.loginWindow.deleteMany(),db.auditEvent.deleteMany(),db.auditSequence.update({where:{id:1},data:{lastId:0}})]);
+  config.sso=null;
+  await db.ssoClient.updateMany({data:{enabled:false}});
   await db.application.deleteMany({where:{key:{notIn:["crm","lms"]}}});
   // Reset only synthetic test fixtures, including newly editable built-in labels.
   await db.application.update({where:{key:"crm"},data:{name:"VSPH CRM",description:"Customer management",
@@ -518,8 +529,9 @@ test("optional operator-managed display name updates only the target account and
   assert.equal(b.cookies.get(config.sessionName),raw);
   assert.equal((await other.request(state)).data.user.display_name,null);
 
-  // No public setter or way to inject a profile/role value into login.
-  assert.equal((await b.request(prefix+"profile",{method:"POST",body:{display_name:"Forged"}})).status,404);
+  // The authorized current-user PATCH route does not accept POST; login
+  // still cannot inject arbitrary profile/role fields.
+  assert.equal((await b.request(prefix+"profile",{method:"POST",body:{display_name:"Forged"}})).status,405);
   assert.equal((await b.signIn("user",false,{display_name:"Forged"})).status,400);
   assert.equal((await b.request(state)).data.user.display_name,"José Test-O’Neil");
   await cmd("set-name",users.admin.email,"陳 測試");
@@ -1476,4 +1488,210 @@ test("concurrent local first-start bootstrap cannot create more than one privile
   const [created]=await db.user.findMany();
   assert.equal(await db.user.count(),1);assert.equal(created.role,"superadmin");
   assert.ok(await verifyPassword(secrets[addresses.indexOf(created.email)],created.passwordHash));
+});
+
+const ssoPrefix=prefix+"sso/";
+const ssoContexts=key=>prefix+"apps/"+key+"/launch-contexts";
+const ssoSecrets={"vsph-crm":randomBytes(48).toString("base64url"),"vsph-lms":randomBytes(48).toString("base64url")};
+const callbackPath={"vsph-crm":"/crm/v2/portal-sso/callback","vsph-lms":"/lms/api/auth/portal/callback/"};
+function enableSsoFixtureConfig(){
+  config.origins.add(address);
+  const e={...baseEnv,PORTAL_MODE:"local",PORTAL_PORT:new URL(address).port,PORTAL_SSO_ORIGIN:address,
+    PORTAL_SSO_CRM_SECRET:ssoSecrets["vsph-crm"],PORTAL_SSO_LMS_SECRET:ssoSecrets["vsph-lms"]};
+  config.sso=readSsoConfig(e,config);
+  return e;
+}
+function ssoOperator(e,...args){
+  return promisify(execFile)(process.execPath,["scripts/sso-operator.js",...args],{
+    env:{...e,PORTAL_DATABASE_URL:testUrl},timeout:30000
+  });
+}
+function oauthState(){const verifier=randomBytes(32).toString("base64url");return {
+  verifier,state:randomBytes(32).toString("base64url"),
+  challenge:createHash("sha256").update(verifier).digest("base64url")
+};}
+async function authorize(browser,clientId,orgId,proof,overrides={}){
+  const query=new URLSearchParams({response_type:"code",client_id:clientId,
+    redirect_uri:address+callbackPath[clientId],state:proof.state,code_challenge:proof.challenge,
+    code_challenge_method:"S256",organization_id:String(orgId),...overrides});
+  return fetch(address+ssoPrefix+"authorize?"+query,{redirect:"manual",headers:{
+    Cookie:[...browser.cookies].map(([k,v])=>k+"="+v).join("; ")
+  }});
+}
+async function codeFor(browser,clientId,orgId,proof=oauthState()){
+  const r=await authorize(browser,clientId,orgId,proof);
+  assert.equal(r.status,302);assert.match(r.headers.get("Cache-Control"),/no-store/);
+  const redirect=new URL(r.headers.get("Location"));
+  assert.equal(redirect.origin,address);assert.equal(redirect.pathname,callbackPath[clientId]);assert.equal(redirect.searchParams.get("state"),proof.state);
+  const code=redirect.searchParams.get("code");assert.match(code,/^[A-Za-z0-9_-]{43}$/);
+  return {code,proof};
+}
+function backchannel(clientId,endpoint,fields,{secret=ssoSecrets[clientId],sourceOrigin=address}={}){
+  return fetch(address+ssoPrefix+endpoint,{method:"POST",headers:{
+    Origin:sourceOrigin,"Content-Type":"application/x-www-form-urlencoded",
+    Authorization:"Basic "+Buffer.from(clientId+":"+secret).toString("base64")
+  },body:new URLSearchParams(fields)});
+}
+const redeem=(clientId,code,proof,opts={})=>backchannel(clientId,"token",{
+  grant_type:"authorization_code",code,redirect_uri:address+callbackPath[clientId],code_verifier:proof.verifier
+},opts);
+const introspect=async(clientId,token,opts={})=>{
+  const r=await backchannel(clientId,"introspect",{token},opts);
+  assert.equal(r.status,200);
+  return r.json();
+};
+async function issue(browser,clientId,orgId){
+  const {code,proof}=await codeFor(browser,clientId,orgId);
+  const r=await redeem(clientId,code,proof);
+  assert.equal(r.status,200);return r.json();
+}
+async function ssoOrg(owner,userId,key,apps){
+  const o=await addOrganization(owner,key);
+  assert.equal((await mutate(owner,`/organizations/${o.id}/members/${userId}`,"PUT")).status,204);
+  for(const a of apps)assert.equal((await mutate(owner,`/organizations/${o.id}/apps/${a}`,"PUT")).status,204);
+  return o;
+}
+
+test("explicit multi-organization SSO launch, exact PKCE code redemption, confidential client and no native identity inference",async()=>{
+  const env=enableSsoFixtureConfig(),owner=await ownerBrowser(),member=new Browser(),other=new Browser();
+  await member.signIn();await other.signIn("admin");
+  assert.throws(()=>readSsoConfig({...env,PORTAL_SSO_LMS_SECRET:ssoSecrets["vsph-crm"]},config));
+  assert.throws(()=>readSsoConfig({...env,PORTAL_SSO_ORIGIN:"https://untrusted.invalid"},config));
+  const a=await ssoOrg(owner,users.user.id,"sso-alpha",["crm","lms"]),b=await ssoOrg(owner,users.user.id,"sso-beta",["crm","lms"]);
+  const userId=users.user.id;
+  await mutate(owner,`/users/${userId}/grants/crm`,"PUT");
+  await mutate(owner,`/organizations/${a.id}/members/${userId}/apps/lms`,"PUT");
+  // Existing direct launch remains native while registered clients are disabled.
+  assert.deepEqual((await member.request(ssoContexts("crm"))).data,{user_id:userId,app_key:"crm",mode:"native",contexts:[]});
+  assert.deepEqual((await opened(member,"crm")).data,{url:"/crm/v2/login"});
+  await ssoOperator(env,"bind",users.user.email,"crm",a.key,"crm-user-alpha","crm-tenant-alpha");
+  await ssoOperator(env,"bind",users.user.email,"crm",b.key,"crm-user-beta","crm-tenant-beta");
+  await ssoOperator(env,"bind",users.user.email,"lms",a.key,"d1111111-1111-4111-8111-111111111111","41");
+  await ssoOperator(env,"bind",users.user.email,"lms",b.key,"d2222222-2222-4222-8222-222222222222","42");
+  await ssoOperator(env,"enable-client","crm");await ssoOperator(env,"enable-client","lms");
+  const page=(await member.request(ssoContexts("crm"))).data;
+  assert.deepEqual(page,{user_id:userId,app_key:"crm",mode:"sso",contexts:[{organization_id:a.id,name:a.name},{organization_id:b.id,name:b.name}]});
+  assert.deepEqual((await member.request(ssoContexts("lms"))).data.contexts,[{organization_id:a.id,name:a.name}], "Scoped grant does not confer another org context");
+  assert.equal((await owner.request(ssoContexts("crm"))).data.contexts.length,0,"Portal superadmin cannot infer a native account");
+  assert.equal((await opened(owner,"crm")).data.code,"sso_mapping_required");
+  assert.equal((await opened(member,"crm")).data.code,"sso_context_required");
+  assert.equal((await opened(member,"crm",{body:{organization_id:2147483647}})).status,404);
+  assert.deepEqual((await opened(member,"crm",{body:{organization_id:b.id}})).data,{url:"/crm/v2/portal-sso?organization_id="+b.id});
+  assert.deepEqual((await opened(member,"lms")).data,{url:"/lms/api/auth/portal/start/?organization_id="+a.id});
+  assert.deepEqual(await visits(member),[["crm",2],["lms",1]]);
+
+  // Native account ownership cannot be silently attached to another portal user.
+  const otherOrg=await ssoOrg(owner,users.admin.id,"sso-other",["crm"]);
+  await mutate(owner,`/users/${users.admin.id}/grants/crm`,"PUT");
+  await assert.rejects(()=>ssoOperator(env,"bind",users.admin.email,"crm",otherOrg.key,"crm-user-alpha","crm-tenant-alpha"));
+  assert.deepEqual((await other.request(ssoContexts("crm"))).data.contexts,[]);
+  assert.equal((await opened(other,"crm")).data.code,"sso_mapping_required");
+  const proof=oauthState();
+  const wrongRedirect=await authorize(member,"vsph-crm",b.id,proof,{redirect_uri:"https://evil.invalid/callback"});
+  assert.equal(wrongRedirect.status,400);assert.equal(wrongRedirect.headers.get("location"),null);
+  const anonymous=new Browser();
+  const noSession=await authorize(anonymous,"vsph-crm",b.id,proof);
+  assert.equal(noSession.status,302);assert.equal(new URL(noSession.headers.get("Location")).searchParams.get("error"),"login_required");
+  const denied=await authorize(other,"vsph-crm",otherOrg.id,proof);
+  assert.equal(denied.status,302);assert.equal(new URL(denied.headers.get("Location")).searchParams.get("error"),"access_denied");
+
+  const {code}=await codeFor(member,"vsph-crm",b.id,proof);
+  assert.ok(await db.ssoCode.findUnique({where:{digest:sessionDigest(code)}}));
+  assert.equal((await redeem("vsph-crm",code,oauthState())).status,400);
+  assert.equal((await redeem("vsph-crm",code,proof,{secret:randomBytes(48).toString("base64url")})).status,401);
+  assert.equal((await redeem("vsph-crm",code,proof,{sourceOrigin:origin})).status,403);
+  assert.equal((await redeem("vsph-lms",code,proof)).status,400);
+  const accepted=await redeem("vsph-crm",code,proof);
+  assert.equal(accepted.status,200);
+  const token=await accepted.json();
+  assert.equal(token.issuer,address);assert.equal(token.audience,"vsph-crm");
+  assert.equal(token.subject,String(userId));assert.equal(token.portal_organization,String(b.id));
+  assert.equal(token.product_subject,"crm-user-beta");assert.equal(token.product_organization,"crm-tenant-beta");
+  assert.equal(token.token_type,"Bearer");assert.match(token.access_token,/^[A-Za-z0-9_-]{43}$/);
+  assert.ok(token.expires_in>0&&token.expires_in<=28800);
+  assert.equal((await redeem("vsph-crm",code,proof)).status,400);
+  assert.equal(await db.ssoCode.findUnique({where:{digest:sessionDigest(code)}}),null);
+  assert.ok(await db.ssoToken.findUnique({where:{digest:sessionDigest(token.access_token)}}));
+  const state=await introspect("vsph-crm",token.access_token);
+  assert.equal(state.active,true);assert.equal(state.portal_organization,String(b.id));assert.equal(state.product_subject,"crm-user-beta");
+  assert.equal(new Date(state.expires_at).toISOString(),state.expires_at);
+  assert.deepEqual(await introspect("vsph-lms",token.access_token),{active:false});
+  assert.ok(!JSON.stringify(await db.ssoToken.findMany()).includes(token.access_token));
+  const next=await codeFor(member,"vsph-crm",a.id);
+  const competing=await Promise.all([redeem("vsph-crm",next.code,next.proof),redeem("vsph-crm",next.code,next.proof)]);
+  assert.equal(competing.filter(r=>r.status===200).length,1);
+  assert.ok(competing.every(r=>[200,400,503].includes(r.status)));
+  // Recorded mapping audit contains only safe portal target metadata, not native IDs or credentials.
+  const history=JSON.stringify((await auditRead(owner,"?limit=100")).events);
+  for(const secret of [ssoSecrets["vsph-crm"],ssoSecrets["vsph-lms"],token.access_token,code,"crm-user-beta","crm-tenant-beta"])
+    assert.ok(!history.includes(secret));
+});
+
+test("SSO entitlement epochs permanently retire issued code/token across revoke/restore, disable and session loss",async()=>{
+  const env=enableSsoFixtureConfig(),owner=await ownerBrowser(),member=new Browser();
+  await member.signIn("user",true);
+  const o=await ssoOrg(owner,users.user.id,"sso-revoke",["crm","lms"]);
+  const grant=`/users/${users.user.id}/grants/crm`,membership=`/organizations/${o.id}/members/${users.user.id}`,
+    availability=`/organizations/${o.id}/apps/crm`,scoped=membership+"/apps/crm";
+  await mutate(owner,grant,"PUT");
+  await ssoOperator(env,"bind",users.user.email,"crm",o.key,"native-subject","native-tenant");
+  await ssoOperator(env,"enable-client","crm");
+  let token=await issue(member,"vsph-crm",o.id);
+  const unused=await codeFor(member,"vsph-crm",o.id);
+  // Direct grant removal/regrant happens before either introspection or redemption.
+  await mutate(owner,grant,"DELETE");await mutate(owner,grant,"PUT");
+  assert.deepEqual(await introspect("vsph-crm",token.access_token),{active:false});
+  assert.equal((await redeem("vsph-crm",unused.code,unused.proof)).status,400);
+
+  const cycles=[
+    async()=>{await mutate(owner,grant,"DELETE");await mutate(owner,scoped,"PUT");await mutate(owner,scoped,"DELETE");await mutate(owner,grant,"PUT");},
+    async()=>{await mutate(owner,membership,"DELETE");await mutate(owner,membership,"PUT");},
+    async()=>{await mutate(owner,availability,"DELETE");await mutate(owner,availability,"PUT");},
+    async()=>{await mutate(owner,`/organizations/${o.id}`,"PATCH",{enabled:false});await mutate(owner,`/organizations/${o.id}`,"PATCH",{enabled:true});},
+    async()=>{await mutate(owner,"/apps/crm","PATCH",{enabled:false});await mutate(owner,"/apps/crm","PATCH",{enabled:true});},
+    async()=>{await bulk(owner,"organizations",{ids:[o.id],enabled:false});await bulk(owner,"organizations",{ids:[o.id],enabled:true});},
+    async()=>{await bulk(owner,"apps",{keys:["crm"],enabled:false});await bulk(owner,"apps",{keys:["crm"],enabled:true});},
+    async()=>{await ssoOperator(env,"unbind",users.user.email,"crm",o.key);await ssoOperator(env,"bind",users.user.email,"crm",o.key,"native-subject","native-tenant");},
+    async()=>{await ssoOperator(env,"disable-client","crm");await ssoOperator(env,"enable-client","crm");},
+  ];
+  for(const cycle of cycles){
+    token=await issue(member,"vsph-crm",o.id);
+    assert.equal((await introspect("vsph-crm",token.access_token)).active,true);
+    await cycle();
+    assert.deepEqual(await introspect("vsph-crm",token.access_token),{active:false}, "Restoring access never resurrects an issued portal entitlement");
+  }
+  // Trusted origin configuration is not a license to reinterpret an issued
+  // token. A mismatched enabled registration fails closed; a real issuer
+  // change requires disabling the client and bumps its existing epochs.
+  token=await issue(member,"vsph-crm",o.id);
+  assert.equal((await db.ssoToken.findUniqueOrThrow({where:{digest:sessionDigest(token.access_token)}})).issuerOrigin,address);
+  const originalConfig=config.sso,alternateEnv={...env,PORTAL_SSO_ORIGIN:origin};
+  config.sso=readSsoConfig(alternateEnv,config);
+  assert.deepEqual(await introspect("vsph-crm",token.access_token,{sourceOrigin:origin}),{active:false});
+  await assert.rejects(()=>ssoOperator(alternateEnv,"enable-client","crm"));
+  config.sso=originalConfig;
+  assert.deepEqual(await introspect("vsph-crm",token.access_token),{active:false});
+  token=await issue(member,"vsph-crm",o.id);
+  await ssoOperator(env,"disable-client","crm");
+  await ssoOperator(alternateEnv,"enable-client","crm");
+  // No intermediate introspection; return to the original approved issuer via
+  // another explicit disable/enable. Original entitlement never resurrects.
+  await ssoOperator(alternateEnv,"disable-client","crm");
+  await ssoOperator(env,"enable-client","crm");
+  assert.deepEqual(await introspect("vsph-crm",token.access_token),{active:false});
+
+  token=await issue(member,"vsph-crm",o.id);
+  await db.ssoToken.update({where:{digest:sessionDigest(token.access_token)},data:{expiresAt:new Date(0)}});
+  assert.deepEqual(await introspect("vsph-crm",token.access_token),{active:false});
+  const expired=await codeFor(member,"vsph-crm",o.id);
+  await db.ssoCode.update({where:{digest:sessionDigest(expired.code)},data:{expiresAt:new Date(0)}});
+  assert.equal((await redeem("vsph-crm",expired.code,expired.proof)).status,400);
+  token=await issue(member,"vsph-crm",o.id);
+  assert.equal((await member.request(logout,{method:"POST"})).status,204);
+  assert.deepEqual(await introspect("vsph-crm",token.access_token),{active:false});
+  assert.equal(await db.ssoToken.findUnique({where:{digest:sessionDigest(token.access_token)}}),null);
+  // Default native fallback is still available with disabled integration.
+  await ssoOperator(env,"disable-client","crm");
+  const fresh=new Browser();await fresh.signIn();
+  assert.deepEqual((await opened(fresh,"crm")).data,{url:"/crm/v2/login"});
 });

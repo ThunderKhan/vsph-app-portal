@@ -18,3 +18,5 @@ The portal central authority owns its accounts, roles, registered apps, assignme
 See [contract](08_AUTH_ACCESS_CONTRACT.md), [Security](12_SECURITY.md), [Decisions](14_DECISIONS.md).
 
 The Administration boundary uses the current fully activated superadmin identity for reads and writes; preserve the independent CRM/LMS service/authentication model. See [management contract](15_MANAGEMENT_CONTRACT.md).
+
+TCT-012 adds a separately gated confidential bridge while preserving the native login fallback: portal current session → allowed app and actual selected bound org → registered product state + S256 PKCE authorize/code → confidential token exchange and product-side matching native subject/tenant check → independently protected product session + current portal introspection. The native product still owns accounts, tenant state, roles and resource checks; no implicit mapping. Portal profile/credential-link and branded email flows are portal-owned. Appearance is the sole non-sensitive browser preference, not a credential/session store. See [20_IDENTITY_INTEGRATION_PROFILE_CONTRACT](20_IDENTITY_INTEGRATION_PROFILE_CONTRACT.md).

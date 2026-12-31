@@ -14,6 +14,7 @@ from playwright.sync_api import sync_playwright
 ROOT = pathlib.Path(__file__).resolve().parents[1]
 sys.path.insert(0, str(ROOT / "frontend" / "tests"))
 from audit_smoke import audit_browser_smoke
+from profile_setup_smoke import profile_setup_smoke
 from admin_bulk_smoke import admin_bulk_smoke
 
 ORIGIN = "http://localhost:5173"
@@ -175,6 +176,7 @@ def main():
         with urllib.request.urlopen(urllib.request.Request(API + "/session", headers={"Cookie":duplicate}), timeout=5) as response:
             assert response.status == 200 and json.load(response)["authenticated"] is False
         assert snapshot(context)["user_id"] == owner_id
+        profile_name = profile_setup_smoke(context, page, ORIGIN, owner_id, restore_name=False)
         # Legacy Access bookmark canonically becomes Users; a collapsed rail
         # opens the disclosure and only its three real navigation destinations.
         page.goto(ORIGIN + "/admin/access", wait_until="domcontentloaded")
@@ -381,6 +383,7 @@ def main():
         page.get_by_role("row", name=ORG, exact=False).wait_for()
         retained = snapshot(context)
         assert retained["user_id"] == owner_id
+        assert next(user for user in retained["users"] if user["id"] == owner_id)["display_name"] == profile_name
         assert context.request.get(API + "/manage/audit?limit=25").json() == prior_audit, "Existing audit events or watermark changed during restart"
         assert len(retained["users"]) == 2 and {item["email"] for item in retained["users"]} == {OWNER,user_email}
         assert any(grant["user_id"]==user["id"] and grant["app_key"]=="lms" and grant["organization_id"]==saved["id"] for grant in retained["grants"])

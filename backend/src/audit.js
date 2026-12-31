@@ -2,8 +2,8 @@ import {validEmail} from "./security.js";
 import {plainText,roles} from "./management-policy.js";
 import {validKey} from "./registry.js";
 
-const types=["user","organization","application","membership","organization_application","direct_grant","scoped_grant"];
-const actions=new Set(types.flatMap(type=>["user","organization","application"].includes(type)
+const types=["user","organization","application","membership","organization_application","direct_grant","scoped_grant","sso_binding","sso_client"];
+const actions=new Set(types.flatMap(type=>type==="sso_client"?["sso_client.updated"]:["user","organization","application","sso_binding"].includes(type)
   ?[`${type}.created`,`${type}.updated`]:[`${type}.added`,`${type}.removed`]));
 const operationActions=new Map([
   ["POST /portal-api/manage/users",["user.created"]],["PATCH /portal-api/manage/users/:id",["user.updated"]],
@@ -23,10 +23,14 @@ const operationActions=new Map([
   ["operator create",["user.created"]],["operator grant",["direct_grant.added"]],["operator revoke",["direct_grant.removed"]],
   ...["set-name","enable","disable","revoke-sessions","change-password"].map(action=>["operator "+action,["user.updated"]]),
   ["operator enable-app",["application.updated"]],["operator disable-app",["application.updated"]],
-  ["bootstrap-local",["user.created"]]
+  ["bootstrap-local",["user.created"]],
+  ["sso-operator bind",["sso_binding.created","sso_binding.updated"]],
+  ["sso-operator unbind",["sso_binding.updated"]],
+  ["sso-operator enable-client",["sso_client.updated"]],
+  ["sso-operator disable-client",["sso_client.updated"]]
 ]);
-const reasons=new Map([[400,["invalid_request"]],[404,["not_found"]],[409,["conflict","last_superadmin","self_disable"]],[503,["unavailable"]]]);
-const safeMarker=new Set(["name","description","launch_path","display_name","password","sessions_revoked","cascade_membership","cascade_availability"]);
+const reasons=new Map([[400,["invalid_request"]],[404,["not_found"]],[409,["conflict","last_superadmin","self_disable"]],[503,["unavailable","email_unavailable"]]]);
+const safeMarker=new Set(["name","description","launch_path","display_name","password","sessions_revoked","cascade_membership","cascade_availability","binding_identity"]);
 const typedFields=new Map([["role",v=>roles.has(v)],["active",v=>typeof v==="boolean"],["enabled",v=>typeof v==="boolean"]]);
 const maxId=2147483647;
 const positive=value=>Number.isSafeInteger(value)&&value>0&&value<=maxId;
@@ -51,9 +55,11 @@ export const memberTarget=(o,u)=>target("membership",`${o.id}:${u.id}`,`${labelO
 export const orgAppTarget=(o,a)=>target("organization_application",`${o.id}:${a.key}`,`${labelOrg(o)} · ${labelApp(a)}`,{organization_id:o.id,app_key:a.key});
 export const directTarget=(u,a)=>target("direct_grant",`${u.id}:${a.key}`,`${labelUser(u)} · ${labelApp(a)}`,{user_id:u.id,app_key:a.key});
 export const scopedTarget=(o,u,a)=>target("scoped_grant",`${o.id}:${u.id}:${a.key}`,`${labelOrg(o)} · ${labelUser(u)} · ${labelApp(a)}`,{organization_id:o.id,user_id:u.id,app_key:a.key});
+export const ssoBindingTarget=(o,u,a)=>target("sso_binding",`${o.id}:${u.id}:${a.key}`,`${labelOrg(o)} · ${labelUser(u)} · ${labelApp(a)}`,{organization_id:o.id,user_id:u.id,app_key:a.key});
+export const ssoClientTarget=client=>target("sso_client",client.clientId,client.clientId,{app_key:client.appKey});
 export const failedTarget=type=>target(type,null,{
   user:"User",organization:"Organization",application:"Application",membership:"Membership",
-  organization_application:"Organization application",direct_grant:"Direct grant",scoped_grant:"Scoped grant"
+  organization_application:"Organization application",direct_grant:"Direct grant",scoped_grant:"Scoped grant",sso_binding:"Product identity binding",sso_client:"SSO client"
 }[type]);
 
 export const auditEvent=(action,target,changes=[])=>({action,target,changes});
@@ -91,13 +97,15 @@ function expectedTargetId(t){
     membership:o!==null&&u!==null&&a===null?`${o}:${u}`:null,
     organization_application:o!==null&&u===null&&a!==null?`${o}:${a}`:null,
     direct_grant:o===null&&u!==null&&a!==null?`${u}:${a}`:null,
-    scoped_grant:o!==null&&u!==null&&a!==null?`${o}:${u}:${a}`:null
+    scoped_grant:o!==null&&u!==null&&a!==null?`${o}:${u}:${a}`:null,
+    sso_binding:o!==null&&u!==null&&["crm","lms"].includes(a)?`${o}:${u}:${a}`:null,
+    sso_client:o===null&&u===null&&["crm","lms"].includes(a)?"vsph-"+a:null
   };
   return shape[t.type];
 }
 function checkEvent(action,operation,t,actor,status,outcome,reason){
   const expectedHttp=action.endsWith(".created")?201:action.endsWith(".updated")?200:204;
-  const expectedActor=operation==="bootstrap-local"?"system":operation.startsWith("operator ")?"operator":"user";
+  const expectedActor=operation==="bootstrap-local"?"system":(operation.startsWith("operator ")||operation.startsWith("sso-operator "))?"operator":"user";
   if(!actions.has(action)||!operationActions.get(operation)?.includes(action)||!types.includes(t.type)||!action.startsWith(t.type+".")||
      (t.id!==null&&(typeof t.id!=="string"||!/^[a-z0-9:-]{1,160}$/.test(t.id)||expectedTargetId(t)!==t.id))||
      t.user_id!==null&&!positive(t.user_id)||t.organization_id!==null&&!positive(t.organization_id)||

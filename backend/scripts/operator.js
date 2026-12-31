@@ -6,6 +6,7 @@ import { normalizeEmail, validEmail, hashPassword } from "../src/security.js";
 import { destinations } from "../src/access.js";
 import { serializable,wouldLockout,creationTimes } from "../src/management-policy.js";
 import {appendAudit,auditEvent,auditChanges,operatorActor,userTarget,appTarget,directTarget} from "../src/audit.js";
+import {revokeSsoBindings} from "../src/sso.js";
 const record=(tx,action,events)=>appendAudit(tx,operatorActor,"operator "+action,{kind:"exit",code:0},events);
 
 const roles = new Set(["superadmin","admin","user"]);
@@ -67,7 +68,10 @@ async function execute(db,[action,first,second,...extra]) {
   if (action==="cleanup") {
     await db.$transaction([
       db.session.deleteMany({where:{expiresAt:{lte:new Date()}}}),
+      db.accountActionToken.deleteMany({where:{expiresAt:{lte:new Date()}}}),
       db.loginWindow.deleteMany({where:{bucket:{lt:Math.floor(Date.now()/300000)}}}),
+      db.ssoCode.deleteMany({where:{expiresAt:{lte:new Date()}}}),
+      db.ssoToken.deleteMany({where:{expiresAt:{lte:new Date()}}}),
     ]);
     return;
   }
@@ -78,6 +82,7 @@ async function execute(db,[action,first,second,...extra]) {
       const current=await tx.application.findUniqueOrThrow({where:{key:first},select:{key:true,enabled:true}});
       if(current.enabled!==enabled){
         await tx.application.update({where:{key:first},data:{enabled,updatedAt:new Date()}});
+        if(!enabled)await revokeSsoBindings(tx,{appKey:first});
         await record(tx,action,[auditEvent("application.updated",appTarget(current),auditChanges(current,{enabled}))]);
       }
     },serializable);
@@ -120,7 +125,10 @@ async function execute(db,[action,first,second,...extra]) {
         await record(tx,action,[auditEvent("direct_grant.added",t)]);
       }else{
         const deleted=(await tx.grant.deleteMany({where:pair})).count;
-        if(deleted)await record(tx,action,[auditEvent("direct_grant.removed",t)]);
+        if(deleted){
+          await revokeSsoBindings(tx,{userId:user.id,appKey:second});
+          await record(tx,action,[auditEvent("direct_grant.removed",t)]);
+        }
       }
     },serializable);
     return;

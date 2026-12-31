@@ -54,7 +54,7 @@ def admin_bulk_smoke(context, page, origin, owner_id, user_email):
         assert not any(page.locator(".admin-table-wrap tbody input[type=checkbox]").evaluate_all("els=>els.map(e=>e.checked)"))
 
     initial = snapshot()
-    organization = initial["organizations"][0]
+    organization = next(o for o in initial["organizations"] if o["key"] != "vsph" and o["enabled"])
     application = next(a for a in initial["apps"] if a["key"] == "crm")
     user = next(u for u in initial["users"] if u["email"] == user_email)
     assert organization["enabled"] and application["enabled"] and user["active"] and user["id"] != owner_id

@@ -18,7 +18,7 @@ GET /manage (200)
 {
   user_id,
   users: [{id,email,display_name,role,active,must_change_password,created_at,updated_at}],
-  organizations: [{id,key,name,enabled,created_at,updated_at}],
+  organizations: [{id,key,name,enabled,brand_mark,created_at,updated_at}],
   apps: [{key,name,description,launch_path,enabled,builtin,created_at,updated_at}],
   memberships: [{organization_id,user_id}],
   organization_apps: [{organization_id,app_key}],
@@ -30,7 +30,8 @@ Management shows disabled records and configuration. `organization_id:null` deno
 
 | Method/path | Request body | Success |
 | --- | --- | --- |
-| POST `/manage/users` | `{email,display_name,role?}` (default user) | 201 `{user,temporary_password}` |
+| POST `/manage/users` | `{email,display_name,role?,send_invitation?}` (default user/manual) | 201 manual `{user,temporary_password}` or explicit configured invitation `{user_id,user,invitation_status}` |
+| POST `/manage/users/:id/invitation` | `{}`; active pending user and configured email | 200 `{user_id,invitation_status}` (explicit invitation resend) |
 | PATCH `/manage/users/:id` | `{display_name?,role?,active?}` | 200 `{user}` |
 | POST `/manage/organizations` | `{key,name}` | 201 `{organization}` |
 | PATCH `/manage/organizations/:id` | `{name?,enabled?}` | 200 `{organization}` |
@@ -46,7 +47,7 @@ Management shows disabled records and configuration. `organization_id:null` deno
 
 ## First password change
 
-- New user create returns randomly generated strong temporary password only in the successful create response (one-time disclosure). No automatic email or re-display endpoint; never persist/log plaintext or include it in query strings, browser storage, analytics or screenshots. Transient creation result and explicit copy only, clear on dismissal/account/route change/logout. Label temporary password rather than OTP. Share securely with account holder intentionally; no "Invite sent". Interrupted delivery/response is not proof of absence: check actual account state before retrying creation.
+- Manual new user create returns randomly generated strong temporary password only in the successful create response (one-time disclosure). Configured TCT-012 explicit link invitation is separate, no reusable password email or re-display endpoint; never persist/log plaintext or include it in query strings, browser storage, analytics or screenshots. Transient creation result and explicit copy only, clear on dismissal/account/route change/logout. Label temporary password rather than OTP. Share securely with account holder intentionally; no "Invite sent". Interrupted delivery/response is not proof of absence: check actual account state before retrying creation.
 - Valid temporary login creates a browser-close pending session for at most 15 minutes, ignoring Remember me. Only session inspection, logout and own password change are allowed; absolutely no catalog/history/launch/management or other protected feature. Temporary credential can be used again to resume restricted activation until changed; no separate credential expiry timer or single-use OTP guarantee.
 - Require matching current password and strong different new password (min 15 chars, min 8 distinct, max 1024, no email local part). Exact Origin/CSRF, verify against current user and update hash/flag plus revoke all sessions; old password/sessions denied after success. Sign in afresh; no new authenticated cookie on change. Invalid attempts must not partially activate or reveal secrets.
 
@@ -63,3 +64,5 @@ Follow [existing-install upgrade instructions](13_OPERATIONS.md); use existing i
 TCT-010 introduces a separate read-only portal audit log and cursor API: see [17_AUDIT_LOG_CONTRACT](17_AUDIT_LOG_CONTRACT.md). It does not change management entitlement or product boundaries. Actual mutation auditing is atomic and sanitized; pre-audit history is not fabricated.
 
 TCT-011 adds [selection-aware local exports and atomic bulk status](18_ADMIN_EXPORT_BULK_CONTRACT.md) on the three list pages only; no mass delete or bulk role, association or grant editing. Authorized state changes remain actor-fenced and audited.
+
+TCT-012 adds code-owned default VSPH organization/mark and CRM/LMS availability without members/grants, additive `brand_mark` on management org DTO and disabled SSO registrations; explicit native identity mappings through trusted operator and independent products are not implied by these management grants. New-user creation keeps local manual temporary password by default; explicit `send_invitation:true` under configured dedicated mail issues one-use set-password link, never reusable password; pending active user explicit resend. No automatic email from organization creation. Current-account Profile separate actor-bound name/password/verified-email flow. See [account email](19_ACCOUNT_EMAIL_CONTRACT.md) and [integration](20_IDENTITY_INTEGRATION_PROFILE_CONTRACT.md).

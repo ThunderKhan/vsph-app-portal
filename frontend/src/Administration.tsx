@@ -27,7 +27,7 @@ function AccountIdentity({user,children}: {user:ManagedUser;children:ReactNode})
   return <div className="admin-identity admin-account-identity"><AccountAvatar userId={user.id}/><div className="admin-identity-text">{children}</div></div>
 }
 function OrganizationIdentity({org,children}: {org:Organization;children:ReactNode}) {
-  return <div className="admin-identity admin-organization-identity"><OrganizationMark organizationId={org.id}/><div className="admin-identity-text">{children}</div></div>
+  return <div className="admin-identity admin-organization-identity"><OrganizationMark organizationId={org.id} brandMark={org.brand_mark}/><div className="admin-identity-text">{children}</div></div>
 }
 
 function AdminLink({target,navigate,children}: {target:AdminRoute;navigate:(route:AdminRoute)=>void;children:ReactNode}) {
@@ -90,7 +90,8 @@ function Empty({children}: {children:ReactNode}) { return <div className="admin-
 type EntityForm = {kind:'organization'|'application'|'user'}
 type Confirmation = {kind:'confirm';title:string;description:string;button:string;action:ManagementAction;success:string;danger?:boolean;records?:string[];bulkScope?:string}
 type Credential = {kind:'credential';user:ManagedUser;temporaryPassword:string}
-type Modal = EntityForm|Confirmation|Credential
+type Invitation={kind:'invitationResult';user:ManagedUser;status:'accepted'|'failed'}
+type Modal = EntityForm|Confirmation|Credential|Invitation
 type DialogState = { route:AdminRoute; modal:Modal }
 type ConfirmAction = (confirmation:Omit<Confirmation,'kind'>)=>void
 type RunAction = (action:ManagementAction,success:string,close?:boolean)=>Promise<void>
@@ -165,9 +166,9 @@ function RoleTags({selected,setSelected,disabled,error}: {selected:PortalRole|nu
 // form (MIT, https://prequeluianimate.terravidhal.me). CSS/Phosphor retain the
 // portal palette, accessible step navigation and reduced-motion behavior.
 type CreationValues = {name:string;key:string;description:string;launch_path:string;email:string;display_name:string}
-function EntityCreate({kind,busy,error,close,run}: {kind:EntityForm['kind'];busy:boolean;error:string|null;close:()=>void;run:RunAction}) {
+function EntityCreate({kind,busy,error,close,run,emailEnabled}: {kind:EntityForm['kind'];busy:boolean;error:string|null;close:()=>void;run:RunAction;emailEnabled:boolean}) {
   const [values,setValues]=useState<CreationValues>({name:'',key:'',description:'',launch_path:'',email:'',display_name:''})
-  const [role,setRole]=useState<PortalRole|null>('user'),[step,setStep]=useState(0),[direction,setDirection]=useState(1)
+  const [role,setRole]=useState<PortalRole|null>('user'),[step,setStep]=useState(0),[direction,setDirection]=useState(1),[sendInvite,setSendInvite]=useState(false)
   const [errors,setErrors]=useState<Record<string,string>>({})
   const stepBody=useRef<HTMLDivElement>(null), formRef=useRef<HTMLFormElement>(null),moved=useRef(false)
   const steps=kind==='application'?['App details','Entry path']:kind==='user'?['Account details','Portal role']:['Organization details']
@@ -207,7 +208,7 @@ function EntityCreate({kind,busy,error,close,run}: {kind:EntityForm['kind'];busy
     if(!last){goStep(step+1);return}
     if(kind==='organization')await run({kind:'createOrganization',data:{name,key}},'Organization added.',true)
     else if(kind==='application')await run({kind:'createApp',data:{name,key,description,launch_path}},'Application added. Enable it when its entry path is ready.',true)
-    else if(role)await run({kind:'createUser',data:{email,display_name,role}},'User created.',true)
+    else if(role)await run({kind:'createUser',data:{email,display_name,role,...(emailEnabled&&sendInvite?{send_invitation:true}:{})}},'User created.',true)
   }
   return <Dialog title={title} busy={busy} close={close}><form className="admin-dialog-form admin-creation-form" ref={formRef} onSubmit={submit} noValidate>
     {steps.length>1&&<div className="admin-step-progress">
@@ -232,11 +233,11 @@ function EntityCreate({kind,busy,error,close,run}: {kind:EntityForm['kind'];busy
         {field('display_name','Display name',{required:true})}
       </>:<>
         <RoleTags selected={role} setSelected={value=>{setRole(value);setErrors(previous=>({...previous,role:''}))}} disabled={busy} error={errors.role}/>
-        <p className="admin-help admin-create-credential-note">A temporary password is generated. The account holder must change it. No email is sent.</p>
+        {emailEnabled?<fieldset className="admin-invite-options"><legend>Account setup</legend><label className="theme-option" data-current={!sendInvite}><input type="radio" name="account-delivery" checked={!sendInvite} onChange={()=>setSendInvite(false)} disabled={busy}/>Temporary password</label><label className="theme-option" data-current={sendInvite}><input type="radio" name="account-delivery" checked={sendInvite} onChange={()=>setSendInvite(true)} disabled={busy}/>Send invitation email</label><p className="admin-help">{sendInvite?'Request a secure invitation link for this email address. The account holder will set their own password.':'A temporary password is shown once. The account holder must change it.'}</p></fieldset>:<p className="admin-help admin-create-credential-note">A temporary password is generated. The account holder must change it. No email is sent.</p>}
       </>}
     </div></fieldset>
     {error&&<p className="admin-error" role="alert">{error}</p>}
-    <div className="admin-dialog-actions"><button type="button" className="admin-secondary" disabled={busy} onClick={()=>step>0?goStep(step-1):close()}>{step>0?<><ArrowLeftIcon aria-hidden="true" size={16}/>Back</>:'Cancel'}</button><button type="submit" className="admin-primary" disabled={busy}>{busy?'Saving…':last?title:<>Continue<ArrowRightIcon aria-hidden="true" size={16}/></>}</button></div>
+    <div className="admin-dialog-actions"><button type="button" className="admin-secondary" disabled={busy} onClick={()=>step>0?goStep(step-1):close()}>{step>0?<><ArrowLeftIcon aria-hidden="true" size={16}/>Back</>:'Cancel'}</button><button type="submit" className="admin-primary" disabled={busy}>{busy?'Saving…':last?(kind==='user'&&emailEnabled&&sendInvite?'Create and invite':title):<>Continue<ArrowRightIcon aria-hidden="true" size={16}/></>}</button></div>
   </form></Dialog>
 }
 
@@ -262,6 +263,13 @@ function CredentialResult({modal,close}: {modal:Credential;close:()=>void}) {
   </Dialog>
 }
 
+function InvitationResult({modal,close}:{modal:Invitation;close:()=>void}){
+  return <Dialog title="User created" busy={false} close={close}>
+    <p className={modal.status==='accepted'?'admin-inline-note':'admin-error'} role={modal.status==='accepted'?'status':'alert'}>{modal.status==='accepted'?'Invitation submitted. The account holder can set a password using the email link.':'Account created, but the invitation could not be confirmed. You can resend the invitation from the user’s record.'}</p>
+    <div className="admin-field"><label htmlFor="invited-email">Email</label><input id="invited-email" readOnly value={modal.user.email}/></div>
+    <div className="admin-dialog-actions"><button className="admin-primary" type="button" onClick={close}>Done</button></div>
+  </Dialog>
+}
 function AddAssociation({label,options,button,disabled,add}: {label:string;options:{value:string;text:string}[];button:string;disabled:boolean;add:(value:string)=>void}) {
   const field=useId(), [selected,setSelected]=useState('')
   const valid=options.some(o=>o.value===selected)
@@ -334,7 +342,7 @@ function RecordDetail({record,data,disabled,run,confirm,cancel}: {record:Editabl
   </section>
 }
 
-function UserAccess({data,user,disabled,run,confirm,currentId,cancel}: {data:ManagementSnapshot;user:ManagedUser;disabled:boolean;run:RunAction;confirm:ConfirmAction;currentId:number;cancel:()=>void}) {
+function UserAccess({data,user,disabled,run,confirm,currentId,cancel,emailEnabled}: {data:ManagementSnapshot;user:ManagedUser;disabled:boolean;run:RunAction;confirm:ConfirmAction;currentId:number;cancel:()=>void;emailEnabled:boolean}) {
   const [role,setRole]=useState(user.role)
   const [name,setName]=useState(user.display_name??'')
   const [nameError,setNameError]=useState<string>()
@@ -360,7 +368,7 @@ function UserAccess({data,user,disabled,run,confirm,currentId,cancel}: {data:Man
   const grantsEnabled=user.active&&user.role!=='superadmin'
   return <section className="admin-user-page" aria-label="Account access">
       <div className="admin-detail-heading"><AccountIdentity user={user}><h2>{identity(user)}</h2><p className="admin-help">{user.display_name ? `${user.email} · ${roleNames[user.role]}` : roleNames[user.role]}</p></AccountIdentity><div className="admin-user-status"><Status enabled={user.active&&!user.must_change_password} label={!user.active?'Disabled':user.must_change_password?'Password change required':'Active'}/>{!own&&<button className={user.active?'admin-danger':'admin-secondary'} type="button" disabled={blockAccess} onClick={()=>confirm({title:user.active?'Disable user?':'Enable user?',description:user.active?`Disable ${user.email}? Existing portal sessions are revoked. Memberships and grants are retained.`:`Enable ${user.email}? Allow this account to sign in again, subject to its current password requirement and app grants.`,button:user.active?'Disable':'Enable',action:{kind:'updateUser',id:user.id,data:{active:!user.active}},success:user.active?'User disabled.':'User enabled.',danger:user.active})}>{user.active?'Disable user':'Enable user'}</button>}</div></div>
-      <dl className="admin-entity-metadata admin-user-dates"><DateMetadata entity={user}/></dl>
+      <dl className="admin-entity-metadata admin-user-dates"><DateMetadata entity={user}/></dl>{emailEnabled&&user.active&&user.must_change_password&&<div className="admin-invitation-action"><p className="admin-help">The account holder has not completed password setup.</p><button className="admin-secondary" type="button" disabled={blockAccess} onClick={()=>confirm({title:'Resend invitation?',description:`Request a new secure invitation for ${user.email}. Earlier invitations may no longer work.`,button:'Resend invitation',action:{kind:'resendInvitation',id:user.id},success:'Invitation requested.'})}>Resend invitation</button></div>}
       <form className="admin-user-form" onSubmit={saveAccount} noValidate>
         <fieldset disabled={disabled} className="admin-form-fields">
           <Field name="email" label="Email" type="email" defaultValue={user.email} immutable/>
@@ -371,7 +379,7 @@ function UserAccess({data,user,disabled,run,confirm,currentId,cancel}: {data:Man
         {dirty&&<p className="admin-help admin-user-draft-note">Save or cancel account changes before changing status or access.</p>}
       </form>
       <div className="admin-user-access"><h2>Application access</h2>
-      <p className="admin-help">{!user.active?'No portal access while disabled. Configured grants remain.':user.must_change_password?'The account holder must change their temporary password before accessing any apps. You can configure grants now.':user.role==='superadmin'?'Super admins can access every enabled app. Stored grants do not limit that access.':'Access requires a direct grant or an explicit organization grant. Membership alone is not access.'}</p>
+      <p className="admin-help">{!user.active?'No portal access while disabled. Configured grants remain.':user.must_change_password?'The account holder must set or change their password before accessing any apps. You can configure grants now.':user.role==='superadmin'?'Super admins can access every enabled app. Stored grants do not limit that access.':'Access requires a direct grant or an explicit organization grant. Membership alone is not access.'}</p>
       <div className="admin-detail-grid">
         <div><h3>Organization memberships</h3><AssociationList empty="No organization memberships.">{memberships.map(o=><li key={o.id}><OrganizationIdentity org={o}><span>{o.name}{!o.enabled&&<small> (Disabled)</small>}</span></OrganizationIdentity><ActionButton danger disabled={blockAccess} label={`Remove membership in ${o.name}`} onClick={()=>confirm({title:'Remove membership?',description:`Remove ${identity(user)} from ${o.name}? Their organization grants here will be permanently removed. Other grants remain.`,button:'Remove membership',action:{kind:'membership',orgId:o.id,userId:user.id,add:false},success:'Membership removed.',danger:true})}>Remove</ActionButton></li>)}</AssociationList>
         <AddAssociation label="Organization" button="Add membership" disabled={blockAccess||!user.active} options={data.organizations.filter(o=>o.enabled&&!memberships.some(m=>m.id===o.id)).map(o=>({value:String(o.id),text:o.name}))} add={value=>void run({kind:'membership',orgId:Number(value),userId:user.id,add:true},'Membership added. No app access granted yet.')}/></div>
@@ -430,9 +438,10 @@ export default function Administration({session,route,navigate,refreshSession,re
       reloadCatalog()
       if(routeEpoch.current!==epoch||document.visibilityState!=="visible"){reload();return}
       if(result.kind==='createdUser'){setDialog({route,modal:{kind:'credential',user:result.user,temporaryPassword:result.temporaryPassword}})}
+      else if(result.kind==='invitedUser'){setDialog({route,modal:{kind:'invitationResult',user:result.user,status:result.invitationStatus}})}
       else if(closeOnDone)setDialog(null)
       if((action.kind==='updateUser'&&adminUserId(route)===action.id)||(action.kind==='updateOrganization'&&adminOrganizationId(route)===action.id)||(action.kind==='updateApp'&&adminAppKey(route)===action.key))focusUpdatedAccount.current=route
-      setNotice(result.kind==='bulkStatus'&&action.kind==='bulkStatus'?bulkResultMessage(action,result.changed_count,result.unchanged_count):success);reload()
+      setNotice(result.kind==='bulkStatus'&&action.kind==='bulkStatus'?bulkResultMessage(action,result.changed_count,result.unchanged_count):result.kind==='invitation'?(result.invitationStatus==='accepted'?'Invitation submitted.':'Could not confirm the invitation request. You can resend it.'):result.kind==='invitedUser'?'User created.':success);reload()
     }catch(err){
       if(err instanceof PortalApiError&&(err.status===401||err.status===403)||err instanceof PortalActorMismatchError)refreshSession()
       else if(routeEpoch.current===epoch){
@@ -498,9 +507,10 @@ export default function Administration({session,route,navigate,refreshSession,re
     {ready&&model&&route==='/admin/users'&&(ready.users.length?<Table caption="Portal users" headings={['Account','Role','Status','Actions']} selection={selection} selectionLabel="Select all users" model={model} view={view} changeView={changeView} bulkToolbar={bulkToolbar}>{ready.users.filter(u=>visibleKeys.has(String(u.id))).map(u=><tr key={u.id} data-navigable onClick={event=>rowNavigate(event,adminUserRoute(u.id),navigate)}>{rowSelect(String(u.id),u.email)}<td><AdminLink target={adminUserRoute(u.id)} navigate={navigate}><AccountIdentity user={u}><strong>{identity(u)}</strong>{u.display_name&&<small>{u.email}</small>}{u.id===session.user.id&&<small>Current account</small>}</AccountIdentity></AdminLink></td><td>{roleNames[u.role]}</td><td><Status enabled={u.active&&!u.must_change_password} label={!u.active?'Disabled':u.must_change_password?'Password change required':'Active'}/></td><td className="admin-row-actions"><ActionButton disabled={busy} label={`Edit ${u.email}`} onClick={()=>navigate(adminUserRoute(u.id))}>Edit</ActionButton></td></tr>)}</Table>:<ListEmpty kind="user" action={()=>open({kind:'user'})} disabled={busy}/>)}
     {ready&&selectedOrgId!==null&&(selectedOrg?<RecordDetail key={selectedOrg.id} record={{kind:'organization',entity:selectedOrg}} data={ready} disabled={busy} run={run} confirm={confirm} cancel={()=>navigate('/admin')}/>:<Empty>This organization could not be found. Return to Organizations and choose an organization.</Empty>)}
     {ready&&selectedAppKey!==null&&(selectedApp?<RecordDetail key={selectedApp.key} record={{kind:'application',entity:selectedApp}} data={ready} disabled={busy} run={run} confirm={confirm} cancel={()=>navigate('/admin/applications')}/>:<Empty>This application could not be found. Return to Applications and choose an app.</Empty>)}
-    {ready&&selectedUserId!==null&&(selectedUser?<UserAccess key={selectedUser.id} data={ready} user={selectedUser} disabled={busy} run={run} confirm={confirm} currentId={session.user.id} cancel={()=>navigate('/admin/users')}/>:<Empty>This user could not be found. Return to Users and choose an account.</Empty>)}
+    {ready&&selectedUserId!==null&&(selectedUser?<UserAccess key={selectedUser.id} data={ready} user={selectedUser} disabled={busy} run={run} confirm={confirm} currentId={session.user.id} emailEnabled={session.email_enabled} cancel={()=>navigate('/admin/users')}/>:<Empty>This user could not be found. Return to Users and choose an account.</Empty>)}
     {visibleDialog?.kind==='credential'&&<CredentialResult modal={visibleDialog} close={close}/>}
+    {visibleDialog?.kind==='invitationResult'&&<InvitationResult modal={visibleDialog} close={close}/>}
     {visibleDialog?.kind==='confirm'&&<Dialog title={visibleDialog.title} busy={busy} close={close}><p className="admin-confirm-copy">{visibleDialog.description}</p>{visibleDialog.records&&<ul className="admin-bulk-records" aria-label="Selected records">{visibleDialog.records.map((record,index)=><li key={index}>{record}</li>)}</ul>}{error&&<div><p className="admin-error" role="alert">{error}</p>{visibleDialog.bulkScope&&<button type="button" className="admin-link-action" disabled={busy} onClick={()=>{close();reload()}}>Refresh list</button>}</div>}<div className="admin-dialog-actions"><button type="button" className="admin-secondary" disabled={busy} onClick={close}>Cancel</button><button type="button" className={visibleDialog.danger?'admin-danger':'admin-primary'} disabled={busy||Boolean(error&&visibleDialog.bulkScope)} onClick={()=>void run(visibleDialog.action,visibleDialog.success,true,visibleDialog.bulkScope)}>{busy?'Updating…':visibleDialog.button}</button></div></Dialog>}
-    {visibleDialog&&visibleDialog.kind!=='credential'&&visibleDialog.kind!=='confirm'&&<EntityCreate kind={visibleDialog.kind} busy={busy} error={error} close={close} run={run}/>}
+    {visibleDialog&&visibleDialog.kind!=='credential'&&visibleDialog.kind!=='confirm'&&visibleDialog.kind!=='invitationResult'&&<EntityCreate kind={visibleDialog.kind} busy={busy} error={error} close={close} run={run} emailEnabled={session.email_enabled}/>}
   </section>
 }

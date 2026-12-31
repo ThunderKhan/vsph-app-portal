@@ -49,6 +49,14 @@ services:
     restart: unless-stopped
     environment:
       <<: *portal-database
+      PORTAL_EMAIL_MODE: "${PORTAL_EMAIL_MODE:-disabled}"
+      PORTAL_RESEND_API_KEY: "${PORTAL_RESEND_API_KEY:-}"
+      PORTAL_EMAIL_FROM: "${PORTAL_EMAIL_FROM:-}"
+      PORTAL_EMAIL_DOMAIN: "${PORTAL_EMAIL_DOMAIN:-}"
+      PORTAL_PUBLIC_ORIGIN: "${PORTAL_PUBLIC_ORIGIN:-}"
+      PORTAL_SSO_ORIGIN: "${PORTAL_SSO_ORIGIN:-}"
+      PORTAL_SSO_CRM_SECRET: "${PORTAL_SSO_CRM_SECRET:-}"
+      PORTAL_SSO_LMS_SECRET: "${PORTAL_SSO_LMS_SECRET:-}"
       # nginx permits a single 32 KiB header field. Accommodate it plus
       # normal request headers on this private local-only API, still bounded.
       NODE_OPTIONS: "--max-http-header-size=65536"

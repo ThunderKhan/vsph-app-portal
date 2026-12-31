@@ -9,6 +9,8 @@ on:
       - 'frontend/**'
       - 'scripts/init-local.ps1'
       - 'scripts/compose-smoke.py'
+      - 'scripts/verify-env-example.py'
+      - '.env.example'
       - '.github/workflows/portal-compose.yml'
 permissions:
   contents: read
@@ -36,6 +38,8 @@ jobs:
           git check-ignore --quiet .env
       - name: Validate Compose configuration without printing secrets
         run: docker compose config --quiet
+      - name: Validate manual environment template without replacing fixture
+        run: python scripts/verify-env-example.py
       - name: Cold build and start exact local entry point
         run: docker compose up --build -d
       - name: Install browser for real portal checks

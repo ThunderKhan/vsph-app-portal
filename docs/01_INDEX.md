@@ -1,6 +1,6 @@
 # VSPH App Portal — Documentation Index
 
-**Planning baseline:** 2026-12-30. Confirmed direction: branded portal for permitted CRM/LMS links; authentication/access baseline, dashboard TCT-005, superadmin management TCT-006, portal audit log TCT-010, and admin exports/bulk status TCT-011 are directed. Subsequent specifications outside that scope remain proposals. Existing LMS and CRM are independent systems.
+**Planning baseline:** 2026-12-30. Confirmed direction: branded portal for permitted CRM/LMS links; authentication/access baseline, dashboard TCT-005, superadmin management TCT-006, portal audit log TCT-010, admin exports/bulk status TCT-011, and explicit product identity/profile/appearance TCT-012 are directed. Subsequent specifications outside that scope remain proposals. Existing LMS and CRM are independent systems.
 
 | Document | Purpose |
 | --- | --- |
@@ -30,3 +30,7 @@ Start with [AGENTS](../AGENTS.md), [STATE](../STATE.md) and [ENGINEERING](../ENG
 - [17_AUDIT_LOG_CONTRACT](17_AUDIT_LOG_CONTRACT.md) — authorized audit event scope, DTO/security, stable filtered cursor, local export and upgrade/verification.
 
 - [18_ADMIN_EXPORT_BULK_CONTRACT](18_ADMIN_EXPORT_BULK_CONTRACT.md) — selection-aware local record exports, atomic status updates, protections and verification.
+
+- [19_ACCOUNT_EMAIL_CONTRACT](19_ACCOUNT_EMAIL_CONTRACT.md) — current-user profile, invitation/password-reset/verified-email API, secure branded local/mock delivery boundary.
+
+- [20_IDENTITY_INTEGRATION_PROFILE_CONTRACT](20_IDENTITY_INTEGRATION_PROFILE_CONTRACT.md) — explicit CRM/LMS broker/native mapping, default VSPH registry, profile/settings/theme and joint verification.
