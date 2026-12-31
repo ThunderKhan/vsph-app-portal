@@ -14,7 +14,7 @@
     "operator": "node scripts/operator.js"
   },
   "dependencies": {
-    "@prisma/adapter-mariadb": "7.10.1",
+    "@prisma/adapter-pg": "7.10.1",
     "@prisma/client": "7.10.1",
     "dotenv": "17.4.2",
     "express": "5.2.1"

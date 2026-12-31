@@ -23,7 +23,7 @@ class GuardTest(unittest.TestCase):
             self.assertFalse(shots.exists())
 
     def test_invalid_and_missing_database(self):
-        for url in ("", "mysql://[", "mysql://secret-sentinel@127.0.0.1/other"):
+        for url in ("", "postgresql://[", "postgresql://secret-sentinel@127.0.0.1/other"):
             with self.subTest(url=url):
                 self.assert_refused(url)
 

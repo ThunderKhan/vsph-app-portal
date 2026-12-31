@@ -1,3 +1,4 @@
+import { portalHref } from "./portal-routes"
 import { useEffect,useId,useLayoutEffect,useMemo,useRef,useState,type KeyboardEvent } from 'react'
 import { createPortal } from 'react-dom'
 import { CaretDownIcon } from '@phosphor-icons/react/CaretDown'
@@ -68,7 +69,7 @@ export default function AdminRecordExport({snapshot,route,view,selectedKeys,sess
     document.addEventListener('pointerdown',outside);return()=>document.removeEventListener('pointerdown',outside)
   },[open])
   function isCurrent(controller:AbortController,lease:AuthenticatedSession= session):boolean{
-    return operation.current===controller&&!controller.signal.aborted&&latest.current.session===lease&&latest.current.signature===signature&&window.location.pathname===route
+    return operation.current===controller&&!controller.signal.aborted&&latest.current.session===lease&&latest.current.signature===signature&&window.location.pathname===portalHref(route)
   }
   function keyboard(event:KeyboardEvent<HTMLDivElement>){
     if(event.key==='Escape'){event.preventDefault();event.stopPropagation();close();return}

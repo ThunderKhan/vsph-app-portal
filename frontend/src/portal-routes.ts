@@ -1,4 +1,7 @@
 export const LOGIN_PATH = '/login'
+const namespace=import.meta.env?.BASE_URL==='/portal/'?'/portal':''
+export const portalHref=(path:string)=>path===LOGIN_PATH?path:namespace+path
+export const portalAsset=(path:string)=>namespace+path
 export const DASHBOARD_PATH = '/dashboard'
 export const PASSWORD_CHANGE_PATH = '/change-password'
 export const AUDIT_LOG_PATH = '/audit-log'
@@ -59,7 +62,9 @@ export function adminSectionRoute(path: AdminRoute): AdminSectionRoute {
 }
 
 export function portalRoute(path: string): PortalRoute | null {
-  const canonical = path === '/' ? LOGIN_PATH : path.replace(/\/$/, '')
+  const localPath=namespace&&path.startsWith(namespace+'/')?path.slice(namespace.length):path
+  if(namespace&&path!=='/'&&path!==LOGIN_PATH&&path!==LOGIN_PATH+'/'&&localPath===path)return null
+  const canonical = localPath === '/' ? LOGIN_PATH : localPath.replace(/\/$/, '')
   // Old bookmarked access page is replaced by user-specific access details.
   if (canonical === '/admin/access') return '/admin/users'
   if (isAdminUserRoute(canonical)||isAdminOrganizationRoute(canonical)||isAdminAppRoute(canonical)) return canonical
@@ -74,9 +79,10 @@ export function routeTitle(path: PortalRoute) {
 }
 
 export function setPortalRoute(path: PortalRoute, replace = true) {
-  if (window.location.pathname !== path || window.location.search || window.location.hash) {
-    if (replace) window.history.replaceState(null, '', path)
-    else window.history.pushState(null, '', path)
+  const href=portalHref(path)
+  if (window.location.pathname !== href || window.location.search || window.location.hash) {
+    if (replace) window.history.replaceState(null, '', href)
+    else window.history.pushState(null, '', href)
   }
   document.title = `${routeTitle(path)} | VSPH App Portal`
 }

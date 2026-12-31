@@ -1,3 +1,4 @@
+import { portalAsset } from "./portal-routes"
 import { useEffect, useRef, useState, type FormEvent } from 'react'
 import { EyeIcon } from '@phosphor-icons/react/Eye'
 import { EyeSlashIcon } from '@phosphor-icons/react/EyeSlash'
@@ -62,7 +63,7 @@ export default function PasswordChange({session,onChange,onLogout,refreshSession
   }
   return <main className="portal-password-change">
     <section className="portal-password-panel" aria-labelledby="change-password-heading">
-      <img className="portal-password-brand" src="/branding/vsph-logo.svg" alt="VSPH" width="124" height="48" />
+      <img className="portal-password-brand" src={portalAsset("/branding/vsph-logo.svg")} alt="VSPH" width="124" height="48" />
       <h1 id="change-password-heading">Change your password</h1>
       <p>For your security, change your temporary password before using the portal.</p>
       <p className="portal-password-email">{session.user.email}</p>

@@ -1,3 +1,4 @@
+import { portalHref, portalAsset } from "./portal-routes"
 import { useCallback, useEffect, useId, useLayoutEffect, useRef, useState, type FormEvent, type MouseEvent, type KeyboardEvent, type ChangeEvent, type ReactNode } from 'react'
 import { CheckIcon } from '@phosphor-icons/react/Check'
 import { ArrowRightIcon } from '@phosphor-icons/react/ArrowRight'
@@ -31,7 +32,7 @@ function OrganizationIdentity({org,children}: {org:Organization;children:ReactNo
 }
 
 function AdminLink({target,navigate,children}: {target:AdminRoute;navigate:(route:AdminRoute)=>void;children:ReactNode}) {
-  return <a className="admin-entity-link" href={target} onClick={event=>{if(event.button===0&&!event.metaKey&&!event.ctrlKey&&!event.shiftKey&&!event.altKey){event.preventDefault();navigate(target)}}}>{children}</a>
+  return <a className="admin-entity-link" href={portalHref(target)} onClick={event=>{if(event.button===0&&!event.metaKey&&!event.ctrlKey&&!event.shiftKey&&!event.altKey){event.preventDefault();navigate(target)}}}>{children}</a>
 }
 function rowNavigate(event:MouseEvent<HTMLTableRowElement>,target:AdminRoute,navigate:(route:AdminRoute)=>void) {
   if(event.defaultPrevented||event.button!==0||event.metaKey||event.ctrlKey||event.shiftKey||event.altKey||window.getSelection()?.toString())return
@@ -49,7 +50,7 @@ function DateMetadata({entity}: {entity:EntityDates}) {
   return <><MetadataItem label="Created"><RecordDate value={entity.created_at}/></MetadataItem><MetadataItem label="Updated"><RecordDate value={entity.updated_at}/></MetadataItem></>
 }
 function Status({enabled,label}: {enabled:boolean;label?:string}) { return <span className={`admin-status ${enabled?'admin-status-active':'admin-status-inactive'}`}>{label ?? (enabled?'Active':'Disabled')}</span> }
-function AppMark({app}: {app:ManagedApp}) { return app.key==='crm'||app.key==='lms' ? <img src={`/branding/vsph-${app.key}-app.svg`} className="admin-app-mark" width="28" height="28" alt=""/> : <span className="admin-app-mark admin-app-mark-neutral"><SquaresFourIcon aria-hidden="true" size={22}/></span> }
+function AppMark({app}: {app:ManagedApp}) { return app.key==='crm'||app.key==='lms' ? <img src={portalAsset(`/branding/vsph-${app.key}-app.svg`)} className="admin-app-mark" width="28" height="28" alt=""/> : <span className="admin-app-mark admin-app-mark-neutral"><SquaresFourIcon aria-hidden="true" size={22}/></span> }
 function AppIdentity({app}: {app:ManagedApp}) { return <div className="admin-app-cell"><AppMark app={app}/><div><strong>{app.name}</strong>{app.description&&<small>{app.description}</small>}</div></div> }
 function ActionButton({children,onClick,disabled=false,danger=false,label}: {children:ReactNode;onClick:()=>void;disabled?:boolean;danger?:boolean;label?:string}) {
   return <button type="button" className={danger?'admin-link-action admin-danger-text':'admin-link-action'} onClick={onClick} disabled={disabled} aria-label={label}>{children}</button>
@@ -501,7 +502,7 @@ export default function Administration({session,route,navigate,refreshSession,re
 
 
   return <section className="portal-admin" aria-labelledby="administration-heading">
-    {backTarget&&<a className="admin-back-link" href={backTarget} onClick={event=>{if(event.button===0&&!event.ctrlKey&&!event.metaKey&&!event.shiftKey&&!event.altKey){event.preventDefault();navigate(backTarget)}}}><ArrowLeftIcon aria-hidden="true" size={18}/> Back to {backLabel}</a>}
+    {backTarget&&<a className="admin-back-link" href={portalHref(backTarget)} onClick={event=>{if(event.button===0&&!event.ctrlKey&&!event.metaKey&&!event.shiftKey&&!event.altKey){event.preventDefault();navigate(backTarget)}}}><ArrowLeftIcon aria-hidden="true" size={18}/> Back to {backLabel}</a>}
     {route==='/admin'?<PageHeader title="Organizations" action={ready?.organizations.length===0?undefined:()=>open({kind:'organization'})} actionLabel="Add organization" disabled={busy||!ready} exportControl={exportControl}/>
       :route==='/admin/applications'?<PageHeader title="Applications" action={ready?.apps.length===0?undefined:()=>open({kind:'application'})} actionLabel="Add app" disabled={busy||!ready} exportControl={exportControl}/>
       :route==='/admin/users'?<PageHeader title="Users" action={ready?.users.length===0?undefined:()=>open({kind:'user'})} actionLabel="Create user" disabled={busy||!ready} exportControl={exportControl}/>

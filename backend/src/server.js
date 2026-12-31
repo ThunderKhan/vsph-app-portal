@@ -1,5 +1,7 @@
 import "dotenv/config";
 import express from "express";
+import { isIP } from "node:net";
+import { resolve } from "node:path";
 import { pathToFileURL } from "node:url";
 import { connectDatabase } from "./db.js";
 import { serverConfig } from "./config.js";
@@ -28,7 +30,9 @@ const error = (res,status,code) => res.status(status).json({code});
 export function createApp(db, config = serverConfig(), {emailTransport}={}) {
   const app = express();
   app.disable("x-powered-by");
-  if (!config.local) app.set("trust proxy", config.proxy);
+  if (!config.local&&!config.edge) app.set("trust proxy", config.proxy);
+  // Render readiness only; no session, private attributes, or database data.
+  if(config.edge)app.get("/healthz",(req,res)=>res.set("Cache-Control","no-store").status(204).end());
   const options = cookieOptions(config);
   const mailer=accountMailer(config,emailTransport);
   function clearCookies(res){res.clearCookie(config.sessionName,options);res.clearCookie(config.csrfName,options);}
@@ -68,11 +72,33 @@ export function createApp(db, config = serverConfig(), {emailTransport}={}) {
   app.use((req,res,next) => {
     res.set({"Cache-Control":"private, no-store","X-Content-Type-Options":"nosniff","Referrer-Policy":"no-referrer","X-Frame-Options":"DENY"});
     res.vary("Cookie");
-    if (!config.hosts.has(req.get("host")) || (!config.local && !req.secure)) return error(res,403,"forbidden");
+    if(config.edge){
+      const ip=req.get("X-Portal-Client-IP");
+      if(req.get("host")!==config.edge.host||!sameToken(config.edge.token,req.get("X-Portal-Edge-Token"))||!isIP(ip||"")) return error(res,403,"forbidden");
+      req.portalPeer=ip;
+      req.portalHost=config.edge.publicHost;
+    }else{
+      if (!config.hosts.has(req.get("host")) || (!config.local && !req.secure)) return error(res,403,"forbidden");
+      req.portalPeer=req.ip||"unknown";req.portalHost=req.get("host");
+    }
     if (!["GET","HEAD","OPTIONS"].includes(req.method) && !config.origins.has(req.get("origin")))
       return error(res,403,"forbidden");
     next();
   });
+  if(config.edge?.webDir){
+    const webDir=resolve(config.edge.webDir);
+    // Other roots stay under the legacy CRM/LMS gateways. Never serve a SPA
+    // document for an unknown asset or API address.
+    const staticPaths=["assets","branding","licenses"];
+    for(const folder of staticPaths)app.use("/portal/"+folder,express.static(resolve(webDir,folder),{index:false,redirect:false,fallthrough:false}));
+    app.get("/portal/theme-bootstrap.js",(req,res)=>res.sendFile("theme-bootstrap.js",{root:webDir}));
+    const ui=/^\/portal(?:\/(?:dashboard|apps|recent|profile|settings|audit-log|change-password|auth\/(?:forgot-password|invite|reset-password|confirm-email)|admin(?:\/(?:applications|users)(?:\/[a-z0-9-]+)?|\/organizations\/[1-9]\d*|\/access)?))?\/?$/;
+    app.get(/^\/$|^\/login\/?$|^\/portal(?:\/.*)?$/,(req,res,next)=>{
+      if(req.path!="/"&&!/^\/login\/?$/.test(req.path)&&!ui.test(req.path))return next();
+      res.set("Content-Security-Policy","default-src 'self'; script-src 'self'; style-src 'self' 'unsafe-inline'; img-src 'self' data:; font-src 'self'; connect-src 'self'; object-src 'none'; frame-ancestors 'none'; base-uri 'none'; form-action 'self'");
+      return res.sendFile("index.html",{root:webDir});
+    });
+  }
   app.get(path+"session",async(req,res)=>{
     const user = await principal(req,res);
     return snapshot(req,res,user,user ? rawSession(req):"");
@@ -83,7 +109,7 @@ export function createApp(db, config = serverConfig(), {emailTransport}={}) {
   }
   app.post(path+"auth/login",csrfRequired,
     async(req,res,next)=>{
-      const retry = await reserve(db,config.secret,"peer",req.ip||"unknown",config.ipLimit);
+      const retry = await reserve(db,config.secret,"peer",req.portalPeer||"unknown",config.ipLimit);
       if (retry) return rateResponse(res,retry);
       if (!req.is("application/json")) return error(res,415,"invalid_request");
       next();
@@ -140,7 +166,7 @@ export function createApp(db, config = serverConfig(), {emailTransport}={}) {
         return error(res,400,"invalid_request");
       const user=await principal(req,res);
       if(!user)return error(res,401,"authentication_required");
-      const peerRetry=await reserve(db,config.secret,"change-peer",req.ip||"unknown",config.ipLimit);
+      const peerRetry=await reserve(db,config.secret,"change-peer",req.portalPeer||"unknown",config.ipLimit);
       if(peerRetry)return rateResponse(res,peerRetry);
       const actorRetry=await reserve(db,config.secret,"change-account",String(user.id),config.identifierLimit);
       if(actorRetry)return rateResponse(res,actorRetry);
@@ -225,6 +251,7 @@ export function createApp(db, config = serverConfig(), {emailTransport}={}) {
   // Never log raw payloads, framework error objects, cookies, or DB URLs.
   app.use((err,req,res,next)=>{
     if (res.headersSent) return next(err);
+    if(err.status===404)return error(res,404,"not_found");
     if (err.type==="charset.unsupported" || err.type==="encoding.unsupported") return error(res,415,"invalid_request");
     if (err.type==="entity.too.large") return error(res,413,"invalid_request");
     if (err.type==="entity.parse.failed" || err.status===400) return error(res,400,"invalid_request");

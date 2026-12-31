@@ -23,7 +23,7 @@ export function emailConfig(env,local,origins) {
       typeof domain!=="string"||domain!==from.split("@")[1].toLowerCase()||
       typeof apiKey!=="string"||!/^re_[A-Za-z0-9_-]{10,200}$/.test(apiKey))
     throw new Error("Configure the dedicated portal Resend sender, domain and API key.");
-  return Object.freeze({enabled:true,origin,from,apiKey});
+  return Object.freeze({enabled:true,origin,from,apiKey,...(env.PORTAL_EDGE_SECRET?{namespace:"/portal"}:{})});
 }
 const escapes={"&":"&amp;","<":"&lt;",">":"&gt;",'"':"&quot;","'":"&#39;"};
 const escape=value=>String(value).replace(/[&<>"']/g,ch=>escapes[ch]);
@@ -32,14 +32,15 @@ const copy=Object.freeze({
   reset:{path:"/auth/reset-password",title:"Reset your password",subject:"Reset your VSPH App Portal password",intro:"We received a request to reset the password for your VSPH App Portal account.",action:"Choose a new password using the button below.",button:"Reset password",note:"This link expires in 30 minutes and can be used once. If you did not request a password reset, you can safely ignore this email."},
   email_change:{path:"/auth/confirm-email",title:"Confirm your email address",subject:"Confirm your VSPH App Portal email address",intro:"We received a request to change the sign-in email for your VSPH App Portal account.",action:"Confirm this email address using the button below. You will need your current password.",button:"Confirm email address",note:"This link expires in 30 minutes and can be used once. If you did not request this change, you can safely ignore this email."}
 });
-export function accountLink(origin,purpose,token) {
+export function accountLink(origin,purpose,token,namespace="") {
   if(!Object.hasOwn(copy,purpose)||typeof token!=="string"||!/^[0-9a-f]{64}$/.test(token))throw new Error("Invalid account link.");
   const base=new URL(origin);
   if(base.origin!==origin||base.username||base.password||
       (base.protocol!=="https:"&&!(base.protocol==="http:"&&["localhost","127.0.0.1"].includes(base.hostname))))
     throw new Error("Invalid account link origin.");
   // Fragment stays out of request URLs/referrers; the SPA removes it immediately.
-  return `${origin}${copy[purpose].path}#token=${token}`;
+  if(namespace!==""&&namespace!=="/portal")throw new Error("Invalid portal namespace.");
+  return `${origin}${namespace}${copy[purpose].path}#token=${token}`;
 }
 // First-party source: vsph-global/vsph-lms @ 4783781c, lms_core/email_utils.py
 // render_resend_password_reset_email; CRM source vsph-global/crm-vsph @
@@ -48,7 +49,7 @@ export function accountLink(origin,purpose,token) {
 export function accountEmail(config,{purpose,token,recipientEmail}) {
   if(!validMailbox(recipientEmail)||!validMailbox(config.from))throw new Error("Invalid email mailbox.");
   const c=copy[purpose];
-  const link=accountLink(config.origin,purpose,token);
+  const link=accountLink(config.origin,purpose,token,config.namespace);
   const href=escape(link),account=escape(recipientEmail),title=escape(c.title),intro=escape(c.intro),action=escape(c.action),button=escape(c.button),note=escape(c.note);
   const html=`<!doctype html>
 <html lang="en">

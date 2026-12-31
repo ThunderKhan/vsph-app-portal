@@ -20,9 +20,9 @@ const login=prefix+"auth/login", logout=prefix+"auth/logout", state=prefix+"sess
 const launch=key=>prefix+"apps/"+key+"/launch";
 
 test("configuration denies non-portal or insecure remote database and missing prod secrets",()=>{
-  for(const u of ["mysql://u:p@remote/vsph_portal_test","mysql://u:p@localhost/crm","mysql://u:p@localhost/vsph_portal_test?sslaccept=accept_invalid_certs"])
+  for(const u of ["postgresql://u:p@remote/vsph_portal_test","postgresql://u:p@localhost/crm","postgresql://u:p@localhost/vsph_portal_test?sslaccept=accept_invalid_certs"])
     assert.throws(()=>databaseConfig({PORTAL_MODE:"local",PORTAL_DATABASE_URL:u}));
-  assert.throws(()=>databaseConfig({PORTAL_DATABASE_URL:"mysql://u:p@remote/vsph_portal_test"}));
+  assert.throws(()=>databaseConfig({PORTAL_DATABASE_URL:"postgresql://u:p@remote/vsph_portal_test"}));
   assert.throws(()=>serverConfig({PORTAL_MODE:"production"}));
   assert.throws(()=>serverConfig({PORTAL_MODE:"production",PORTAL_SECRET_KEY:secret,PORTAL_PUBLIC_ORIGIN:"http://portal.example.invalid"}));
   const prod=serverConfig({PORTAL_MODE:"production",PORTAL_SECRET_KEY:secret,PORTAL_PUBLIC_ORIGIN:"https://portal.example.invalid",PORTAL_TRUST_PROXY_IP:"127.0.0.1"});
@@ -990,7 +990,8 @@ test("audit append failure rolls back actual business mutation and counter, with
   const before=await db.organization.findUniqueOrThrow({where:{id:org.id}});
   const auditBefore=await auditRead(owner,"?limit=100");
   // Only the explicitly guarded isolated test DB: simulate audit storage outage.
-  await db.$executeRawUnsafe("CREATE TRIGGER portal_audit_fixture_failure BEFORE INSERT ON portal_audit_events FOR EACH ROW SIGNAL SQLSTATE '45000' SET MESSAGE_TEXT = 'isolated audit fixture failure'");
+  await db.$executeRawUnsafe("CREATE FUNCTION portal_audit_fixture_failure() RETURNS trigger LANGUAGE plpgsql AS $$ BEGIN RAISE EXCEPTION 'isolated audit fixture failure'; END; $$");
+  await db.$executeRawUnsafe("CREATE TRIGGER portal_audit_fixture_failure BEFORE INSERT ON portal_audit_events FOR EACH ROW EXECUTE FUNCTION portal_audit_fixture_failure()");
   try{
     const change=await mutate(owner,`/organizations/${org.id}`,"PATCH",{name:"Must Roll Back"});
     assert.equal(change.status,503);assert.deepEqual(change.data,{code:"unavailable"});
@@ -1000,7 +1001,7 @@ test("audit append failure rolls back actual business mutation and counter, with
     assert.deepEqual(await db.organization.findUniqueOrThrow({where:{id:org.id}}),before);
     assert.deepEqual(await auditRead(owner,"?limit=100"),auditBefore);
     assert.equal((await db.auditSequence.findUniqueOrThrow({where:{id:1}})).lastId,auditBefore.as_of_id);
-  }finally{await db.$executeRawUnsafe("DROP TRIGGER portal_audit_fixture_failure");}
+  }finally{await db.$executeRawUnsafe("DROP TRIGGER portal_audit_fixture_failure ON portal_audit_events"); await db.$executeRawUnsafe("DROP FUNCTION portal_audit_fixture_failure()");}
   const accepted=await mutate(owner,`/organizations/${org.id}`,"PATCH",{name:"Actual Commit"});
   assert.equal(accepted.status,200);
   const after=await auditRead(owner,"?limit=100");
@@ -1171,7 +1172,8 @@ test("bulk auth and audit rollback is all-or-nothing, and competing usable admin
   const before=await db.user.findMany({where:{id:{in:ids}},orderBy:{id:"asc"}});
   const sessions=await db.session.findMany({where:{userId:{in:ids}},orderBy:{digest:"asc"}});
   const seq=await db.auditSequence.findUniqueOrThrow({where:{id:1}});
-  await db.$executeRawUnsafe("CREATE TRIGGER portal_bulk_audit_fixture_failure BEFORE INSERT ON portal_audit_events FOR EACH ROW SIGNAL SQLSTATE '45000' SET MESSAGE_TEXT = 'isolated bulk audit fixture failure'");
+  await db.$executeRawUnsafe("CREATE FUNCTION portal_bulk_audit_fixture_failure() RETURNS trigger LANGUAGE plpgsql AS $$ BEGIN RAISE EXCEPTION 'isolated bulk audit fixture failure'; END; $$");
+  await db.$executeRawUnsafe("CREATE TRIGGER portal_bulk_audit_fixture_failure BEFORE INSERT ON portal_audit_events FOR EACH ROW EXECUTE FUNCTION portal_bulk_audit_fixture_failure()");
   try{
     const denied=await bulk(owner,"users",{ids,active:false});
     assert.equal(denied.status,503);assert.deepEqual(denied.data,{code:"unavailable"});
@@ -1179,7 +1181,7 @@ test("bulk auth and audit rollback is all-or-nothing, and competing usable admin
     assert.deepEqual(await db.session.findMany({where:{userId:{in:ids}},orderBy:{digest:"asc"}}),sessions);
     assert.deepEqual(await db.auditSequence.findUniqueOrThrow({where:{id:1}}),seq);
     assert.equal(await db.auditEvent.count(),0);
-  }finally{await db.$executeRawUnsafe("DROP TRIGGER portal_bulk_audit_fixture_failure");}
+  }finally{await db.$executeRawUnsafe("DROP TRIGGER portal_bulk_audit_fixture_failure ON portal_audit_events"); await db.$executeRawUnsafe("DROP FUNCTION portal_bulk_audit_fixture_failure()");}
   assert.deepEqual((await bulk(owner,"users",{ids,active:false})).data,bulkCounts(users.superadmin.id,2,2));
   const events=(await auditRead(owner,"?limit=100")).events;
   assert.equal(events.length,2);assert.ok(events.every(e=>e.outcome==="success"&&e.action==="user.updated"&&e.status.code===200));
@@ -1364,18 +1366,18 @@ test("concurrent organization membership revoke and scoped grant cannot leave or
 });
 
 test("explicit local Compose mode restricts database service, bind, browser origins and production TLS policy",async()=>{
-  const url="mysql://portal_local:synthetic-db-secret@db:3306/vsph_portal_local";
+  const url="postgresql://portal_local:synthetic-db-secret@db:5432/vsph_portal_local";
   const env={...baseEnv,PORTAL_MODE:"compose",PORTAL_DATABASE_URL:url,PORTAL_PORT:"8000"};
   const dbConfig=databaseConfig(env);
   assert.equal(dbConfig.options.host,"db");
-  assert.equal(dbConfig.options.port,3306);
+  assert.equal(dbConfig.options.port,5432);
   assert.equal(dbConfig.options.database,"vsph_portal_local");
   assert.equal(dbConfig.options.user,"portal_local");
-  assert.equal(dbConfig.options.ssl,undefined); // private, explicit local Compose network.
+  assert.equal(dbConfig.options.ssl,false); // private, explicit local Compose network.
   for(const bad of [
     url.replace("@db:", "@external.example.invalid:"),
     url.replace("@db:", "@127.0.0.1:"),
-    url.replace(":3306/",":3307/"),
+    url.replace(":5432/",":5433/"),
     url.replace("vsph_portal_local","vsph_portal_production"),
     url.replace("portal_local:","root:"),
     url+"?sslaccept=accept_invalid_certs",
@@ -1754,4 +1756,32 @@ test("Expired Undo does not write and a demoted actor cannot restore access",asy
   await db.user.update({where:{id:users.superadmin.id},data:{role:"admin"}});
   assert.equal((await undoStatus(owner,"organizations",token)).status,403);
   assert.equal((await db.organization.findUniqueOrThrow({where:{id:org.id}})).enabled,false);
+});
+
+test("authenticated edge rejects direct requests and forwarding spoof, preserves strict cookies",async()=>{
+  const edgeToken=randomBytes(32).toString("hex"),origin="https://app.vsph.in",host="vsph-portal-test.onrender.com";
+  const cfg=serverConfig({PORTAL_MODE:"production",PORTAL_SECRET_KEY:secret,PORTAL_PUBLIC_ORIGIN:origin,PORTAL_EDGE_SECRET:edgeToken,PORTAL_EDGE_ORIGIN_HOST:host});
+  const edge=createApp(db,cfg).listen(0,"127.0.0.1");
+  await new Promise(r=>edge.once("listening",r));
+  try{
+    const url="http://127.0.0.1:"+edge.address().port;
+    const direct=await fetch(url+state,{headers:{Host:host,"X-Forwarded-Proto":"https","X-Portal-Client-IP":"192.0.2.1"}});
+    assert.equal(direct.status,403);
+    const headers={Host:host,"X-Portal-Edge-Token":edgeToken,"X-Portal-Client-IP":"192.0.2.1"};
+    const through=(path,headers,body)=>new Promise((resolve,reject)=>{
+      const req=nativeRequest(url+path,{method:body?"POST":"GET",headers:{...headers,...(body?{"Content-Length":Buffer.byteLength(body)}:{})}},res=>{
+        let raw="";res.on("data",chunk=>raw+=chunk);res.on("end",()=>resolve({status:res.statusCode,headers:res.headers,data:JSON.parse(raw)}));
+      });req.on("error",reject);req.end(body);
+    });
+    const first=await through(state,headers);assert.equal(first.status,200);
+    const c=first.headers["set-cookie"].map(x=>x.split(";")[0]).join("; ");
+    const csrf=first.data.csrf_token;
+    const input={email:users.superadmin.email,password,remember_me:false};
+    const sign=async extra=>through(login,{...headers,Cookie:c,Origin:origin,"Content-Type":"application/json","X-CSRFToken":csrf,...extra},JSON.stringify(input));
+    assert.equal((await sign({Origin:"https://wrong.invalid"})).status,403);
+    assert.equal((await sign({"X-Portal-Edge-Token":"x".repeat(64)})).status,403);
+    const ok=await sign({});assert.equal(ok.status,200);
+    assert.equal(ok.data.user.role,"superadmin");
+    assert.ok(ok.headers["set-cookie"].every(x=>/Secure;|Secure$/i.test(x)&&/HttpOnly/i.test(x)&&/SameSite=Strict/i.test(x)&&/Path=\/portal-api\//i.test(x)));
+  }finally{await new Promise(r=>edge.close(r));}
 });

@@ -142,11 +142,11 @@ export function registerSso(app,db,{principal,rawSession,config}){
   const jsonError=(res,status,code)=>res.status(status).json({code});
   app.get(prefix+"authorize",async(req,res)=>{
     const q=authorizationQuery(req.originalUrl);
-    if(!q||!config.sso?.secrets.has(q.client_id)||req.get("host")!==new URL(config.sso.origin).host)
+    if(!q||!config.sso?.secrets.has(q.client_id)||req.portalHost!==new URL(config.sso.origin).host)
       return jsonError(res,400,"invalid_request");
     // Bound requests by the trusted peer, never by attacker-chosen fake cookie
     // values which could fill the rate-limit table before authentication.
-    const retry=await reserve(db,config.secret,"sso-authorize",q.client_id+":"+(req.ip||"unknown"),120);
+    const retry=await reserve(db,config.secret,"sso-authorize",q.client_id+":"+(req.portalPeer||"unknown"),120);
     if(retry)return res.status(429).json({code:"rate_limited"});
     const result=await db.$transaction(async tx=>{
       const registration=await clientState(tx,config,q.client_id);

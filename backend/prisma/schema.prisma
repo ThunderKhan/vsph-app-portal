@@ -3,7 +3,7 @@ generator client {
 }
 
 datasource db {
-  provider = "mysql"
+  provider = "postgresql"
 }
 
 enum Role {
@@ -21,8 +21,8 @@ model User {
   role           Role      @default(user)
   active         Boolean   @default(true)
   sessionVersion Int       @default(1)
-  createdAt      DateTime? @db.DateTime(3)
-  updatedAt      DateTime? @db.DateTime(3)
+  createdAt      DateTime? @db.Timestamptz(3)
+  updatedAt      DateTime? @db.Timestamptz(3)
   grants         Grant[]
   sessions       Session[]
   visits         AppVisit[]
@@ -38,8 +38,8 @@ model Application {
   description String @default("") @db.VarChar(240)
   launchPath String? @db.VarChar(200)
   enabled   Boolean @default(true)
-  createdAt DateTime? @db.DateTime(3)
-  updatedAt DateTime? @db.DateTime(3)
+  createdAt DateTime? @db.Timestamptz(3)
+  updatedAt DateTime? @db.Timestamptz(3)
   grants    Grant[]
   visits    AppVisit[]
   organizations OrganizationApplication[]
@@ -61,7 +61,7 @@ model Session {
   digest String @id @db.Char(64)
   userId Int
   userVersion Int
-  expiresAt DateTime @db.DateTime(3)
+  expiresAt DateTime @db.Timestamptz(3)
   user User @relation(fields: [userId], references: [id], onDelete: Cascade)
   ssoCodes SsoCode[]
   ssoTokens SsoToken[]
@@ -83,7 +83,7 @@ model AppVisit {
   userId Int
   appKey String @db.VarChar(64)
   visitCount Int @default(1)
-  lastVisitedAt DateTime @db.DateTime(3)
+  lastVisitedAt DateTime @db.Timestamptz(3)
   user User @relation(fields: [userId], references: [id], onDelete: Cascade)
   app Application @relation(fields: [appKey], references: [key], onDelete: Cascade)
   @@id([userId, appKey])
@@ -97,8 +97,8 @@ model Organization {
   key String @unique @db.VarChar(64)
   name String @db.VarChar(80)
   enabled Boolean @default(true)
-  createdAt DateTime? @db.DateTime(3)
-  updatedAt DateTime? @db.DateTime(3)
+  createdAt DateTime? @db.Timestamptz(3)
+  updatedAt DateTime? @db.Timestamptz(3)
   brandMark String? @db.VarChar(16)
   members OrganizationMembership[]
   applications OrganizationApplication[]
@@ -151,7 +151,7 @@ model AuditSequence {
 
 model AuditEvent {
   id Int @id
-  occurredAt DateTime @db.DateTime(3)
+  occurredAt DateTime @db.Timestamptz(3)
   actorKind String @db.VarChar(16)
   actorId Int?
   actorEmail String? @db.VarChar(254)
@@ -236,7 +236,7 @@ model SsoCode {
   sessionDigest String @db.Char(64)
   redirectUri String @db.VarChar(512)
   challenge String @db.Char(43)
-  expiresAt DateTime @db.DateTime(3)
+  expiresAt DateTime @db.Timestamptz(3)
   binding SsoBinding @relation(fields:[bindingId],references:[id],onDelete:Cascade)
   session Session @relation(fields:[sessionDigest],references:[digest],onDelete:Cascade)
   @@index([expiresAt])
@@ -249,7 +249,7 @@ model SsoToken {
   bindingVersion Int
   sessionDigest String @db.Char(64)
   issuerOrigin String @db.VarChar(512)
-  expiresAt DateTime @db.DateTime(3)
+  expiresAt DateTime @db.Timestamptz(3)
   binding SsoBinding @relation(fields:[bindingId],references:[id],onDelete:Cascade)
   session Session @relation(fields:[sessionDigest],references:[digest],onDelete:Cascade)
   @@index([expiresAt])
@@ -270,8 +270,8 @@ model AccountActionToken {
   userVersion Int
   currentEmail String @db.VarChar(254)
   recipientEmail String @db.VarChar(254)
-  expiresAt DateTime @db.DateTime(3)
-  createdAt DateTime @db.DateTime(3)
+  expiresAt DateTime @db.Timestamptz(3)
+  createdAt DateTime @db.Timestamptz(3)
   user User @relation(fields: [userId], references: [id], onDelete: Cascade)
   @@unique([userId,purpose])
   @@index([expiresAt])

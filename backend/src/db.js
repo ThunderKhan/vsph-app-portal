@@ -1,8 +1,8 @@
 import "dotenv/config";
-import { PrismaMariaDb } from "@prisma/adapter-mariadb";
+import { PrismaPg } from "@prisma/adapter-pg";
 import client from "@prisma/client";
 import { databaseConfig } from "./config.js";
 
 export const connectDatabase = (env = process.env) => new client.PrismaClient({
-  adapter: new PrismaMariaDb(databaseConfig(env).options),
+  adapter: new PrismaPg(databaseConfig(env).options),
 });

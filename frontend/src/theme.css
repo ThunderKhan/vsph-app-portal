@@ -32,7 +32,7 @@ html[data-theme="dark"] .dashboard-shell {
   --dashboard-elevation-hover:2px 4px 16px rgba(0,0,0,.32);
   background:#101722;
 }
-html[data-theme="dark"] img[src="/branding/vsph-logo.svg"] { content:url('/branding/vsph-logo-dark.svg'); }
+html[data-theme="dark"] img[src$="/branding/vsph-logo.svg"] { content:url('/branding/vsph-logo-dark.svg'); }
 html[data-theme="dark"] .dashboard-toggle-mark { filter:brightness(1.24); }
 html[data-theme="dark"] .intro-artwork img { filter:brightness(1.18); }
 html[data-theme="dark"] .dashboard-banner-art { filter:brightness(1.22); }

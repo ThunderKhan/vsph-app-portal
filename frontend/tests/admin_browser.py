@@ -43,7 +43,7 @@ origin='http://127.0.0.1:5173'; api=origin+'/portal-api'
 db_url = os.environ.get('PORTAL_DATABASE_URL', '')
 try:
     target = urllib.parse.urlsplit(db_url)
-    valid_target = (target.scheme == 'mysql' and target.hostname in ('127.0.0.1','localhost','::1')
+    valid_target = (target.scheme == 'postgresql' and target.hostname in ('127.0.0.1','localhost','::1')
                     and re.fullmatch(r'/vsph_portal_test_[a-z0-9_]+', target.path))
 except ValueError:
     valid_target = False

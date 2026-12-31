@@ -1,3 +1,4 @@
+import { portalHref, portalAsset } from "./portal-routes"
 import { lazy, useCallback, useEffect, useId, useLayoutEffect, useRef, useState, type FormEvent, type KeyboardEvent, type MouseEvent, type ReactNode, type RefObject } from 'react'
 import { getApps, getFrequentApps, getLaunchContexts, getSession, isExpired, launchApp, PortalActorMismatchError, PortalApiError, signOut } from './portal-api'
 import type { AuthenticatedSession, FrequentApp, LaunchContext, PortalApp, PortalSession, SignInResult } from './portal-api'
@@ -51,7 +52,7 @@ function Icon({ name, className, active = false }: { name: IconName; className?:
   return <Glyph size={24} weight={weight} color="currentColor" aria-hidden="true" focusable="false" className={className} data-icon-weight={weight} />
 }
 
-const marks = new Map([['crm','/branding/vsph-crm-app.svg'],['lms','/branding/vsph-lms-app.svg']])
+const marks = new Map([['crm',portalAsset('/branding/vsph-crm-app.svg')],['lms',portalAsset('/branding/vsph-lms-app.svg')]])
 function AppMark({ app, className = '' }: { app: PortalApp; className?: string }) {
   const mark = marks.get(app.key)
   return mark ? <img className={`dashboard-app-mark ${className}`} src={mark} alt="" width="64" height="64" /> : <span className={`dashboard-app-mark dashboard-app-mark-fallback ${className}`} aria-hidden="true"><Icon name="grid" /></span>
@@ -203,7 +204,7 @@ function Welcome({ go }: { go: () => void }) {
       <h1 id="welcome-heading">{greeting}!</h1>
       <button type="button" className="dashboard-banner-action" onClick={go}><Icon name="grid" /> View all apps</button>
     </div>
-    <img src="/branding/vsph-dashboard-banner.webp" className="dashboard-banner-art" alt="" width="800" height="286" />
+    <img src={portalAsset("/branding/vsph-dashboard-banner.webp")} className="dashboard-banner-art" alt="" width="800" height="286" />
   </section>
 }
 
@@ -427,10 +428,10 @@ export default function Dashboard({ session, route, onNavigate, refreshSession, 
     {narrow && mobileOpen && <button className="dashboard-scrim" type="button" tabIndex={-1} aria-label="Close sidebar" onClick={() => { setMobileOpen(false); toggle.current?.focus() }} />}
     <aside ref={sidebar} className="dashboard-sidebar" id="dashboard-sidebar" aria-label="Portal navigation" role={narrow && mobileOpen ? 'dialog' : undefined} aria-modal={narrow && mobileOpen || undefined}>
       <div className="dashboard-brand-band">
-        <a className="dashboard-brand" aria-label="VSPH home" href="/dashboard" tabIndex={isCollapsed ? -1 : undefined} aria-hidden={isCollapsed || undefined} onClick={event => localNavigation(event, () => go('/dashboard'))}><img src="/branding/vsph-logo.svg" alt="VSPH" width="124" height="48" /></a>
+        <a className="dashboard-brand" aria-label="VSPH home" href={portalHref("/dashboard")} tabIndex={isCollapsed ? -1 : undefined} aria-hidden={isCollapsed || undefined} onClick={event => localNavigation(event, () => go('/dashboard'))}><img src={portalAsset("/branding/vsph-logo.svg")} alt="VSPH" width="124" height="48" /></a>
         <button ref={toggle} className="dashboard-icon-button dashboard-sidebar-toggle" type="button" data-rail={isCollapsed} aria-label={isCollapsed ? 'Expand sidebar' : 'Collapse sidebar'} title={`${isCollapsed ? 'Expand' : 'Collapse'} sidebar (Ctrl+Shift+S)`} aria-expanded={!isCollapsed} aria-controls="dashboard-sidebar" onClick={toggleSidebar}>
           <Icon name={isCollapsed ? 'panelExpand' : 'panel'} className="dashboard-toggle-panel" />
-          {isCollapsed && <img className="dashboard-toggle-mark" src="/branding/vsph-mark.svg" alt="" width="20" height="20" />}
+          {isCollapsed && <img className="dashboard-toggle-mark" src={portalAsset("/branding/vsph-mark.svg")} alt="" width="20" height="20" />}
         </button>
       </div>
       <div className="dashboard-search-slot">
@@ -441,17 +442,17 @@ export default function Dashboard({ session, route, onNavigate, refreshSession, 
       <nav className="dashboard-nav-scroll" aria-label="Main navigation">
         <div className="dashboard-nav-appgroup dashboard-general-group"><p className="dashboard-nav-heading dashboard-general-heading"><span className="dashboard-heading-label">General</span><span className="dashboard-general-divider" aria-hidden="true" /></p><ul className="dashboard-nav-group">{navigation.map(item => {
           const active = route === item.route
-          return <li key={item.route}><a href={item.route} className="dashboard-nav-row" aria-current={active?'page':undefined} aria-label={item.name} title={isCollapsed ? item.name : undefined} onClick={event => localNavigation(event, () => go(item.route))}><Icon name={item.icon} active={active} /><span className="dashboard-nav-label">{item.name}</span></a></li>
+          return <li key={item.route}><a href={portalHref(item.route)} className="dashboard-nav-row" aria-current={active?'page':undefined} aria-label={item.name} title={isCollapsed ? item.name : undefined} onClick={event => localNavigation(event, () => go(item.route))}><Icon name={item.icon} active={active} /><span className="dashboard-nav-label">{item.name}</span></a></li>
         })}
         {session.user.role === 'superadmin' && <li className="dashboard-admin-group">
           <button className="dashboard-nav-row dashboard-nav-app dashboard-admin-toggle" type="button" data-active={adminActive} aria-label="Administration" title={isCollapsed ? 'Administration' : undefined} aria-expanded={showAdminLinks} aria-controls="dashboard-admin-links" onClick={toggleAdministration}>
             <Icon name="administration" active={adminActive} /><span className="dashboard-nav-label">Administration</span><Icon name="chevron" className="dashboard-nav-trailing" />
           </button>
           <div className="dashboard-admin-links" id="dashboard-admin-links" data-open={showAdminLinks} inert={!showAdminLinks} aria-hidden={!showAdminLinks || undefined}>
-            <ul className="dashboard-nav-group dashboard-admin-inner">{administrationNavigation.map(item => <li key={item.route}><a className="dashboard-nav-row dashboard-admin-child" href={item.route} aria-current={route === item.route ? 'page' : selectedAdminSection === item.route ? 'location' : undefined} onClick={event => localNavigation(event, () => go(item.route))}><span className="dashboard-nav-label">{item.name}</span></a></li>)}</ul>
+            <ul className="dashboard-nav-group dashboard-admin-inner">{administrationNavigation.map(item => <li key={item.route}><a className="dashboard-nav-row dashboard-admin-child" href={portalHref(item.route)} aria-current={route === item.route ? 'page' : selectedAdminSection === item.route ? 'location' : undefined} onClick={event => localNavigation(event, () => go(item.route))}><span className="dashboard-nav-label">{item.name}</span></a></li>)}</ul>
           </div>
         </li>}
-        {session.user.role==='superadmin'&&<li><a href={AUDIT_LOG_PATH} className="dashboard-nav-row" aria-current={route===AUDIT_LOG_PATH?'page':undefined} aria-label="Audit log" title={isCollapsed?'Audit log':undefined} onClick={event=>localNavigation(event,()=>go(AUDIT_LOG_PATH))}><Icon name="audit" active={route===AUDIT_LOG_PATH}/><span className="dashboard-nav-label">Audit log</span></a></li>}
+        {session.user.role==='superadmin'&&<li><a href={portalHref(AUDIT_LOG_PATH)} className="dashboard-nav-row" aria-current={route===AUDIT_LOG_PATH?'page':undefined} aria-label="Audit log" title={isCollapsed?'Audit log':undefined} onClick={event=>localNavigation(event,()=>go(AUDIT_LOG_PATH))}><Icon name="audit" active={route===AUDIT_LOG_PATH}/><span className="dashboard-nav-label">Audit log</span></a></li>}
         </ul></div>
         {authorized.length > 0 && <div className="dashboard-nav-applications" inert={isCollapsed} aria-hidden={isCollapsed || undefined}><div className="dashboard-nav-appgroup dashboard-applications-inner"><p className="dashboard-nav-heading">Applications</p><ul className="dashboard-nav-group">{authorized.map(app => <li key={app.key}>
           <button type="button" className="dashboard-nav-row dashboard-nav-app" disabled={isBusy} aria-label={`Open ${app.name}`} title={isCollapsed ? app.name : undefined} onClick={() => void launch(app.key)}><AppMark app={app} /><span className="dashboard-nav-label">{app.name}</span><Icon name="chevron" className="dashboard-nav-trailing" /></button>
@@ -464,7 +465,7 @@ export default function Dashboard({ session, route, onNavigate, refreshSession, 
       {busy === 'logout' && <p role="status">Logging out…</p>}
       {busy !== 'logout' && (route === '/dashboard' ? <>
         <Welcome go={() => go('/apps')} />
-        <section className="dashboard-section" aria-label="Your apps"><SectionHeader title="Your apps"><a className="dashboard-show-all" href="/apps" onClick={event => localNavigation(event, () => go('/apps'))}>Show all <span className="dashboard-show-all-icon"><Icon name="chevron" /></span></a></SectionHeader>{appBody(authorized)}</section>
+        <section className="dashboard-section" aria-label="Your apps"><SectionHeader title="Your apps"><a className="dashboard-show-all" href={portalHref("/apps")} onClick={event => localNavigation(event, () => go('/apps'))}>Show all <span className="dashboard-show-all-icon"><Icon name="chevron" /></span></a></SectionHeader>{appBody(authorized)}</section>
         <section className="dashboard-section" aria-label="Frequently visited"><SectionHeader title="Frequently visited" />{historyBody(history?.kind === 'ready' ? history.apps : [])}</section>
       </> : route === '/apps' ? <section className="dashboard-page" aria-labelledby="all-apps-heading"><h1 id="all-apps-heading">All apps</h1>{query.trim() && <div className="dashboard-filter-bar"><p className="dashboard-page-description">Results for “{query.trim()}”</p><button type="button" className="text-action" onClick={() => { setQuery(''); setFocusRevision(value => value + 1) }}>Clear search</button></div>}{appBody(matches, Boolean(query.trim()))}</section> : route === '/recent' ? <section className="dashboard-page" aria-labelledby="recent-heading"><h1 id="recent-heading">Recent</h1><p className="dashboard-page-description">Apps you have opened through this portal, most recent first.</p>{historyBody(recent)}</section> : route === '/settings' ? <SettingsPage searchModifier={searchModifier} /> : route===AUDIT_LOG_PATH && session.user.role==='superadmin' ? <DeferredPage key="audit" label="audit log"><AuditLog session={session} refreshSession={refreshSession}/></DeferredPage> : isAdminRoute(route) && session.user.role==='superadmin' ? <DeferredPage key="administration" label="administration"><Administration session={session} route={route} navigate={go} refreshSession={refreshSession} reloadCatalog={reload} /></DeferredPage> : <ProfilePage session={session} onSaveName={onSaveName} onChangePassword={onChangePassword} onEmailChange={onEmailChange}/>)}
     </main>

@@ -1,9 +1,10 @@
+import { portalAsset } from "./portal-routes"
 import type { Organization } from './admin-api'
 
 // Four original, purely decorative geometric marks, not company logos.
 // Stable organization IDs select a variant; renaming never changes the mark.
 export default function OrganizationMark({ organization }: { organization: Pick<Organization, 'id' | 'brand_mark'> }) {
-  if(organization.brand_mark==='vsph')return <img className="admin-organization-mark" src="/branding/vsph-mark.svg" width="32" height="32" alt="" aria-hidden="true" data-brand-mark="vsph"/>
+  if(organization.brand_mark==='vsph')return <img className="admin-organization-mark" src={portalAsset("/branding/vsph-mark.svg")} width="32" height="32" alt="" aria-hidden="true" data-brand-mark="vsph"/>
   const variant = (organization.id - 1) % 4
   return (
     <svg className="admin-organization-mark" viewBox="0 0 32 32" width="32" height="32"

@@ -13,7 +13,7 @@ export type SsoLaunchDestination = `/crm/v2/portal-sso?organization_id=${number}
 export type LaunchContext={organization_id:number;name:string}
 export type LaunchContexts={mode:'native'|'sso';contexts:LaunchContext[]}
 export const KEY_PATTERN = '[a-z][a-z0-9-]{1,63}'
-const reserved = new Set(['admin','api','portal-api','dashboard','login','logout','apps','profile','change-password','auth','assets','static','vite','src','public','health','preview','management','manage','settings','audit-log','favicon','robots','sitemap','recent','branding','licenses'])
+const reserved = new Set(['admin','api','portal','portal-api','dashboard','login','logout','apps','profile','change-password','auth','assets','static','vite','src','public','health','preview','management','manage','settings','audit-log','favicon','robots','sitemap','recent','branding','licenses'])
 const keyPattern = new RegExp(`^${KEY_PATTERN}$`)
 export function isRegistryKey(key: string): boolean { return keyPattern.test(key) }
 export function isDynamicAppKey(key: string): boolean { return isRegistryKey(key) && !reserved.has(key) && key !== 'crm' && key !== 'lms' }

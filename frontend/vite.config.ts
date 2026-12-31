@@ -4,4 +4,4 @@ import { defineConfig } from 'vite'
 // production gateway must separately route /portal-api to the backend.
 const proxy = { '/portal-api': { target: 'http://127.0.0.1:8000', changeOrigin: false } }
 
-export default defineConfig({ server: { proxy }, preview: { proxy } })
+export default defineConfig({ base: process.env.PORTAL_DEPLOYMENT === 'edge' ? '/portal/' : '/', server: { proxy }, preview: { proxy } })

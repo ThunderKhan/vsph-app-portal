@@ -1,3 +1,4 @@
+import { portalAsset } from "./portal-routes"
 import { useRef, useState, type FocusEvent, type FormEvent } from 'react'
 import type { SignInCredentials, SignInResult } from './portal-api'
 import BounceCheckbox from './BounceCheckbox'
@@ -23,7 +24,7 @@ function Intro() {
       <p className="intro-copy">Sign in to access the VSPH apps assigned to your account.</p>
     </div>
     <div className="intro-artwork" aria-hidden="true">
-      <img src="/branding/portal-abstract.webp" alt="" width="800" height="380" decoding="async" />
+      <img src={portalAsset("/branding/portal-abstract.webp")} alt="" width="800" height="380" decoding="async" />
     </div>
   </aside>
 }
@@ -174,7 +175,7 @@ export default function App(props: LoginProps) {
     <section className="signin-panel" aria-labelledby="signin-heading">
       <header className="panel-header">
         <div className="brand">
-          <img src="/branding/vsph-logo.svg" alt="VSPH" width="124" height="48" />
+          <img src={portalAsset("/branding/vsph-logo.svg")} alt="VSPH" width="124" height="48" />
         </div>
       </header>
 

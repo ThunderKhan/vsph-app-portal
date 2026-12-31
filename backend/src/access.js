@@ -46,10 +46,10 @@ export async function frequentApplications(db,user) {
 export async function recordAuthorizedLaunch(tx,user,key) {
   const url=await allowLaunch(tx,user,key);
   if(!url)return null;
-  await tx.$executeRaw`INSERT INTO portal_app_visits (userId,appKey,visitCount,lastVisitedAt)
-    VALUES (${user.id},${key},1,UTC_TIMESTAMP(3))
-    ON DUPLICATE KEY UPDATE
-      visitCount=LEAST(visitCount+1,2147483647),
-      lastVisitedAt=GREATEST(lastVisitedAt,UTC_TIMESTAMP(3))`;
+  await tx.$executeRaw`INSERT INTO portal_app_visits ("userId","appKey","visitCount","lastVisitedAt")
+    VALUES (${user.id},${key},1,CURRENT_TIMESTAMP(3))
+    ON CONFLICT ("userId","appKey") DO UPDATE SET
+      "visitCount"=LEAST(portal_app_visits."visitCount"::bigint+1,2147483647)::integer,
+      "lastVisitedAt"=GREATEST(portal_app_visits."lastVisitedAt",CURRENT_TIMESTAMP(3))`;
   return url;
 }

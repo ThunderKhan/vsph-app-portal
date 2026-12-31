@@ -395,7 +395,7 @@ export function registerManagement(app,db,principal,csrfRequired,mailer={enabled
     if((!force&&req.body?.send_invitation!==true)||!mailer.enabled)return next();
     const actor=await principal(req,res);
     if(!actor||actor.mustChangePassword||actor.role!=="superadmin")return next();
-    const subjects=[["invite-peer",req.ip||"unknown",30],["invite-actor",String(actor.id),15]];
+    const subjects=[["invite-peer",req.portalPeer||"unknown",30],["invite-actor",String(actor.id),15]];
     if(force)subjects.push(["invite-target",String(req.params.id),5]);
     for(const [kind,subject,limit] of subjects){
       const retry=await reserve(db,config.secret,kind,subject,limit);

@@ -13,7 +13,7 @@ COPY src ./src
 
 # A fake, loopback-only datasource is used solely for offline Prisma client
 # generation during build. Runtime credentials are injected by Compose.
-RUN PORTAL_MODE=local PORTAL_DATABASE_URL=mysql://build:build@127.0.0.1:3306/vsph_portal_build npm run build
+RUN PORTAL_MODE=local PORTAL_DATABASE_URL=postgresql://build:build@127.0.0.1:5432/vsph_portal_build npm run build
 COPY scripts ./scripts
 RUN chown -R node:node /app
 USER node

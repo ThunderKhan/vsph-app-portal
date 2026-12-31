@@ -41,7 +41,7 @@ export function registerAccountActions(app,db,config,principal,csrfRequired,clea
     if(!retry)return false;
     res.set("Retry-After",String(retry));sendError(res,429,"rate_limited");return true;
   };
-  const peer= (req,res,kind,limit=30)=>rate(req,res,`${kind}-peer`,req.ip||"unknown",limit);
+  const peer= (req,res,kind,limit=30)=>rate(req,res,`${kind}-peer`,req.portalPeer||"unknown",limit);
   const requireProfile=async(req,res)=>{
     const user=await principal(req,res);
     if(!user){sendError(res,401,"authentication_required");return null;}

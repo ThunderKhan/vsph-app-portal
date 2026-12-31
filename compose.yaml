@@ -1,26 +1,25 @@
-name: vsph-app-portal-local
+name: vsph-app-portal-postgres-local
 
 x-portal-database: &portal-database
   PORTAL_MODE: compose
   PORTAL_PORT: "8000"
-  PORTAL_DATABASE_URL: "mysql://portal_local:${PORTAL_DB_PASSWORD:?Run scripts/init-local.ps1 first}@db:3306/vsph_portal_local"
+  PORTAL_DATABASE_URL: "postgresql://portal_local:${PORTAL_DB_PASSWORD:?Run scripts/init-local.ps1 first}@db:5432/vsph_portal_local"
   PORTAL_SECRET_KEY: "${PORTAL_SECRET_KEY:?Run scripts/init-local.ps1 first}"
 
 services:
   db:
-    image: mariadb:11.8
+    image: postgres:18
     restart: unless-stopped
     environment:
-      MARIADB_DATABASE: vsph_portal_local
-      MARIADB_USER: portal_local
-      MARIADB_PASSWORD: "${PORTAL_DB_PASSWORD:?Run scripts/init-local.ps1 first}"
-      MARIADB_ROOT_PASSWORD: "${PORTAL_DB_ROOT_PASSWORD:?Run scripts/init-local.ps1 first}"
+      POSTGRES_DB: vsph_portal_local
+      POSTGRES_USER: portal_local
+      POSTGRES_PASSWORD: "${PORTAL_DB_PASSWORD:?Run scripts/init-local.ps1 first}"
     volumes:
-      - portal-data:/var/lib/mysql
+      - portal-data:/var/lib/postgresql
     networks:
       - database
     healthcheck:
-      test: ["CMD", "healthcheck.sh", "--connect", "--innodb_initialized"]
+      test: ["CMD", "pg_isready", "-U", "portal_local", "-d", "vsph_portal_local"]
       interval: 4s
       timeout: 3s
       start_period: 30s
@@ -29,7 +28,7 @@ services:
   provision:
     build:
       context: ./backend
-    image: vsph-app-portal-backend:local
+    image: vsph-app-portal-backend:postgres-local
     restart: "no"
     environment:
       <<: *portal-database
@@ -45,7 +44,7 @@ services:
   backend:
     build:
       context: ./backend
-    image: vsph-app-portal-backend:local
+    image: vsph-app-portal-backend:postgres-local
     restart: unless-stopped
     environment:
       <<: *portal-database
