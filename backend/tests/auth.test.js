@@ -210,11 +210,15 @@ test("exact origin and CSRF required; strict body contract",async()=>{
   assert.equal((await b.request(state)).data.authenticated,true);
 });
 
-test("peer and identifier limits are atomically bounded for concurrent workers",async()=>{
+test("peer and identifier limits are atomically bounded for concurrent workers",async(testContext)=>{
   const t=Date.now();
   const results=await Promise.all(Array.from({length:12},()=>reserve(db,secret,"test","fixture",3,t)));
   assert.equal(results.filter(v=>v===0).length,3);
   assert.equal(await reserve(db,secret,"test","fixture",3,t+300000),0);
+  assert.equal(await reserve(db,secret,"test","fixture",3,t),0); // stale request consumes current bucket, never rewinds it
+  assert.equal(await reserve(db,secret,"test","fixture",3,t+300000),0);
+  assert.ok(await reserve(db,secret,"test","fixture",3,t+300000)>0);
+  const clock=testContext.mock.method(Date,"now",()=>Math.floor(t/300000)*300000+1000);
   const b=new Browser();config.identifierLimit=2;
   try{
     assert.equal((await b.signIn("user",false,{password:"wrong"})).status,401);
@@ -222,7 +226,7 @@ test("peer and identifier limits are atomically bounded for concurrent workers",
     const denied=await b.signIn(); assert.equal(denied.status,429);assert.ok(Number(denied.headers.get("Retry-After"))>0);
     assert.equal((await b.signIn("admin")).status,200);
     assert.ok((await db.loginWindow.findMany()).every(w=>w.digest.length===64));
-  }finally{config.identifierLimit=10;}
+  }finally{config.identifierLimit=10;clock.mock.restore();}
 });
 
 test("peer limit applies across identifiers and does not trust client-supplied forwarded address",async()=>{

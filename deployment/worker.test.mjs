@@ -1,5 +1,5 @@
 import {test} from 'node:test';import assert from 'node:assert/strict';
-import {handle} from './worker.mjs';
+import worker,{handle} from './worker.mjs';
 const site='https://app.vsph.in',render='https://vsph-portal-test.onrender.com',token='a'.repeat(64);
 const env={PORTAL_SITE:site,PORTAL_RENDER_ORIGIN:render,PORTAL_EDGE_SECRET:token,PASSTHROUGH:'yes'};
 const request=(path,headers={},method='GET')=>new Request(site+path,{method,headers:{'CF-Connecting-IP':'192.0.2.1',...headers}});
@@ -25,4 +25,9 @@ test('unsafe paths, wrong origin, unavailable direct and unsafe redirects fail c
   assert.equal((await handle(request('/portal-api/session',{Origin:'https://elsewhere.invalid'}),env,fetcher)).status,403);
   assert.equal((await handle(request('/login',{},'POST'),env,fetcher)).status,405);
   assert.equal((await handle(request('/portal-api/session'),env,async()=>Response.redirect('https://evil.invalid/'))).status,502);
+});
+
+test("actual Worker entry ignores execution context instead of treating it as fetch",async t=>{
+  const mock=t.mock.method(globalThis,"fetch",async target=>{assert.equal(target,render+"/login");return new Response("ok");});
+  try{const r=await worker.fetch(request("/login"),env,{waitUntil(){}});assert.equal(r.status,200);assert.equal(await r.text(),"ok");}finally{mock.mock.restore();}
 });

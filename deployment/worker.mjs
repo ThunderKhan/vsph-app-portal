@@ -51,4 +51,4 @@ export async function handle(request,env,fetcher=fetch){
   if(api)for(const value of (res.headers.getSetCookie?.()??res.headers.getAll?.("Set-Cookie")??[]))if(outgoingCookies(value))h.append("Set-Cookie",value);
   return new Response(request.method==="HEAD"?null:res.body,{status:res.status,headers:h});
 }
-export default{fetch:handle};
+export default{fetch:(request,env)=>handle(request,env)};
